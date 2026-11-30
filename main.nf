@@ -374,7 +374,7 @@ workflow RIBOSEQ {
         if (params.psite_per_sample) {
             MERGE_PSITE_TABLES(
                 IDENTIFY_PSITES.out.psite_offset
-                    .mix(IDENTIFY_PSITES.out.coverage_tables).collect().ifEmpty([])
+                    .mix(IDENTIFY_PSITES.out.coverage_tables).collect()
             )
             ch_versions = ch_versions.mix(MERGE_PSITE_TABLES.out.versions)
             ch_psite_cds_coverage = MERGE_PSITE_TABLES.out.cds_coverage
