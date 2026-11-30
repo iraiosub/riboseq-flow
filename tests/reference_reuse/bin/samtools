@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Stand-in for samtools: only the calls made by SAMTOOLS_FAIDX and PREMAP.
+set -eu
+case "${1:-}" in
+    --version) echo "samtools stub" ;;
+    faidx) printf 'chrT\t40\t6\t40\t41\n' > "$2.fai" ;;
+    sort) : > "$3" ;;
+    index) : > "$2.bai" ;;
+    view) ;;
+    *) echo "FAIL: unexpected samtools call: $*" >&2; exit 1 ;;
+esac

@@ -36,11 +36,19 @@ process PREMAP {
 
     
     """
+    INDEX=\$(find -L ${smallrna_index}/ -name "*.rev.1.bt2" | sed 's/\\.rev\\.1\\.bt2\$//')
+    if [ -z "\$INDEX" ]; then
+        INDEX=\$(find -L ${smallrna_index}/ -name "*.rev.1.bt2l" | sed 's/\\.rev\\.1\\.bt2l\$//')
+    fi
+    if [ -z "\$INDEX" ]; then
+        echo "No Bowtie2 index found in ${smallrna_index}" >&2
+        exit 1
+    fi
 
     bowtie2 $args \
         -U $reads \
         -p ${task.cpus} \
-        -x ${smallrna_index[0].simpleName}  \
+        -x \$INDEX \
         --un-gz ${sample_id}.unmapped.fastq.gz \
         -S ${sample_id}.sam \
         2> ${sample_id}.premap.log

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Stand-in for bowtie2: fails unless -x is the prefix of a complete index.
+set -eu
+if [ "${1:-}" = "--version" ]; then echo "bowtie2-align-s version stub"; exit 0; fi
+index=""; sam=""; unmapped=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -x) index="$2"; shift ;;
+        -S) sam="$2"; shift ;;
+        --un-gz) unmapped="$2"; shift ;;
+    esac
+    shift
+done
+[ "$(printf '%s\n' "$index" | wc -l)" -eq 1 ] || { echo "FAIL: more than one index prefix: $index" >&2; exit 1; }
+for s in 1 2 3 4 rev.1 rev.2; do
+    [ -e "$index.$s.bt2" ] || { echo "FAIL: missing $index.$s.bt2" >&2; exit 1; }
+done
+: > "$sam"
+printf '@r\nACGT\n+\nIIII\n' | gzip > "$unmapped"
+echo "PASS: index prefix $index" >&2

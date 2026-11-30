@@ -39,6 +39,8 @@ if(params.org) {
     params.contaminants_fasta = params.genomes[ params.org ].contaminants_fasta
     params.transcript_info = params.genomes[ params.org ].transcript_info
     params.transcript_fasta = params.genomes[ params.org ].transcript_fasta
+    params.bowtie2_index = params.genomes[ params.org ].bowtie2_index
+    params.fai = params.genomes[ params.org ].fai
 
 }  else {
 

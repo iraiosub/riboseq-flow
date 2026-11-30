@@ -66,13 +66,18 @@ workflow PREPARE_RIBOSEQ_REFERENCE {
         }
     }
 
-    // Prepare fasta index
-    SAMTOOLS_FAIDX(ch_genome_fasta)
-    ch_genome_fai = SAMTOOLS_FAIDX.out.fai.map{ it[1] }
+    // Prepare fasta index, unless a pre-built one is supplied
+    if (!params.fai) {
+        SAMTOOLS_FAIDX(ch_genome_fasta)
+        ch_genome_fai = SAMTOOLS_FAIDX.out.fai.map{ it[1] }
+        ch_versions = ch_versions.mix(SAMTOOLS_FAIDX.out.versions)
+    } else {
+        ch_genome_fai = Channel.fromPath(params.fai, checkIfExists: true)
+    }
 
     // Prepare annotation: create index for alignment
     GENERATE_REFERENCE_INDEX(ch_contaminants_fasta, ch_genome_fasta, ch_genome_gtf)
-    ch_versions = ch_versions.mix(SAMTOOLS_FAIDX.out.versions, GENERATE_REFERENCE_INDEX.out.versions)
+    ch_versions = ch_versions.mix(GENERATE_REFERENCE_INDEX.out.versions)
 
     if (!params.transcript_info) {
         GET_TRANSCRIPT_INFO(ch_genome_gtf.map{ it[1] }, 'representative')

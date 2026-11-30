@@ -18,13 +18,24 @@ workflow GENERATE_REFERENCE_INDEX {
     main:
     ch_versions = Channel.empty()
     
-    // Generate small RNA index
+    // Generate small RNA index, unless a pre-built one is supplied
     if(!params.skip_premap) {
 
-        BOWTIE2_BUILD(smallrna_fasta)
-        ch_versions = ch_versions.mix(BOWTIE2_BUILD.out.versions)
-        contaminants_bowtie2_index = BOWTIE2_BUILD.out.index
-        
+        if (!params.bowtie2_index) {
+
+            BOWTIE2_BUILD(smallrna_fasta)
+            ch_versions = ch_versions.mix(BOWTIE2_BUILD.out.versions)
+            contaminants_bowtie2_index = BOWTIE2_BUILD.out.index
+
+        } else {
+
+            bowtie2_index_dir = file(params.bowtie2_index, checkIfExists: true)
+            if (!bowtie2_index_dir.isDirectory()) {
+                error("--bowtie2_index must be a directory of Bowtie2 index files: ${params.bowtie2_index}")
+            }
+            contaminants_bowtie2_index = Channel.of( [ [:], bowtie2_index_dir ] )
+        }
+
     } else {
 
         contaminants_bowtie2_index = Channel.empty()
