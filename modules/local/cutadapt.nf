@@ -105,7 +105,8 @@ process CUTADAPT {
 
 // The two processes below are CUTADAPT split in two, for --cutadapt_first:
 // CUTADAPT_TRIM -> UMITOOLS_EXTRACT -> CUTADAPT_CUT_FILTER.
-// Together they run the same three cutadapt commands as CUTADAPT, in the same order.
+// Quality trimming follows UMI extraction so barcode bases cannot be removed
+// before they are recorded. cut_end and length filtering still run last.
 
 process CUTADAPT_TRIM {
     tag "${sample_id}"
@@ -133,7 +134,7 @@ process CUTADAPT_TRIM {
     script:
 
     // Define core args for trimming
-    trim_args = " -j ${task.cpus} -q ${params.minimum_quality} -o ${sample_id}.adapter_trimmed.fastq.gz"
+    trim_args = " -j ${task.cpus} -o ${sample_id}.adapter_trimmed.fastq.gz"
 
     // UMI-tools stops with an error on a read shorter than a string pattern (with a regex, such reads
     // just do not match), so reads left too short to hold the UMI are discarded here
@@ -182,8 +183,13 @@ process CUTADAPT_CUT_FILTER {
         tuple val(sample_id), path("${sample_id}.filtered.fastq.gz"), emit: filtered_fastq // used as input for pre-mapping
         tuple val(sample_id), path("*.log"), emit: log
         path("versions.yml"), emit: versions
+        tuple val(sample_id), path("${sample_id}.trimmed.fastq.gz"), emit: trimmed_fastq // UMI-free, quality-trimmed input for Ribocutter
 
     script:
+
+    // Keep quality trimming separate from -u: Cutadapt applies -u before -q
+    // within one invocation, but cut_end must follow quality trimming.
+    quality_args = " -j ${task.cpus} -q ${params.minimum_quality} -o ${sample_id}.trimmed.fastq.gz"
 
     // Define args for cutting bases from the end of the reads
     cut_args = " -j ${task.cpus} -u ${params.cut_end} -o ${sample_id}.cut.fastq.gz"
@@ -192,7 +198,8 @@ process CUTADAPT_CUT_FILTER {
     filter_args = " -j ${task.cpus} --minimum-length ${params.minimum_length} -o ${sample_id}.filtered.fastq.gz"
 
     """
-    cutadapt ${cut_args} $reads > ${sample_id}.cutadapt_cut.log
+    cutadapt ${quality_args} $reads > ${sample_id}.cutadapt_quality.log
+    cutadapt ${cut_args} ${sample_id}.trimmed.fastq.gz > ${sample_id}.cutadapt_cut.log
     cutadapt ${filter_args} ${sample_id}.cut.fastq.gz > ${sample_id}.cutadapt_filter.log
 
     cat <<-END_VERSIONS > versions.yml

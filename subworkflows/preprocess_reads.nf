@@ -60,15 +60,15 @@ workflow PREPROCESS_READS {
 
     if (cutadapt_first) {
 
-        // Adapters and low quality bases are trimmed before UMI extraction, so that UMIs at the 3' end
-        // of the read can be anchored to the end of the trimmed read rather than to the adapter sequence.
-        // Cutting bases from read ends and length filtering still follow UMI extraction, as in the default order.
+        // Remove adapters first so 3' UMIs can be anchored to the trimmed end.
+        // Record UMIs before quality trimming can remove barcode bases.
+        // Extra cut_end bases and length filtering remain after UMI extraction.
         CUTADAPT_TRIM(reads)
         UMITOOLS_EXTRACT(CUTADAPT_TRIM.out.trimmed_fastq)
         CUTADAPT_CUT_FILTER(UMITOOLS_EXTRACT.out.fastq)
         ch_versions = ch_versions.mix(CUTADAPT_TRIM.out.versions, UMITOOLS_EXTRACT.out.versions, CUTADAPT_CUT_FILTER.out.versions)
 
-        trimmed_fastq = UMITOOLS_EXTRACT.out.fastq
+        trimmed_fastq = CUTADAPT_CUT_FILTER.out.trimmed_fastq
         cut_fastq = CUTADAPT_CUT_FILTER.out.cut_fastq
         fastq = CUTADAPT_CUT_FILTER.out.filtered_fastq
         logs = CUTADAPT_TRIM.out.log

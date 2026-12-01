@@ -70,6 +70,7 @@ def published(run_dir):
 
 
 CUTADAPT_LOGS = ['sample.cutadapt_cut.log', 'sample.cutadapt_filter.log', 'sample.cutadapt_trim.log']
+CUTADAPT_FIRST_LOGS = sorted(CUTADAPT_LOGS + ['sample.cutadapt_quality.log'])
 
 with tempfile.TemporaryDirectory(prefix='cutadapt-first-') as temp:
     d = pathlib.Path(temp).resolve()
@@ -102,9 +103,11 @@ with tempfile.TemporaryDirectory(prefix='cutadapt-first-') as temp:
     # The first cutadapt step still holds the UMIs in the read sequence.
     trimmed = records(preprocessed / 'sample.adapter_trimmed.fastq.gz')
     assert trimmed == {name: ('', ''.join(parts[:3])) for name, parts in READS.items()}, trimmed
-    assert published(d / 'first') == sorted(CUTADAPT_LOGS + [
-        'sample.adapter_trimmed.fastq.gz', 'sample.cut.fastq.gz', 'sample.filtered.fastq.gz']), published(d / 'first')
-    assert 'TRIMMED: sample.umi_extract.fastq.gz' in out and 'LOGS: ' + ' '.join(CUTADAPT_LOGS) in out
+    assert records(preprocessed / 'sample.trimmed.fastq.gz') == expected(kept + ['short', 'umisonly'])
+    assert published(d / 'first') == sorted(CUTADAPT_FIRST_LOGS + [
+        'sample.adapter_trimmed.fastq.gz', 'sample.trimmed.fastq.gz',
+        'sample.cut.fastq.gz', 'sample.filtered.fastq.gz']), published(d / 'first')
+    assert 'TRIMMED: sample.trimmed.fastq.gz' in out and 'LOGS: ' + ' '.join(CUTADAPT_FIRST_LOGS) in out
     filter_log = (preprocessed / 'sample.cutadapt_filter.log').read_text()
     assert re.search(r'Total reads processed:\s+6\b', filter_log) and re.search(r'Reads that were too short:\s+2\b', filter_log)
     print('PASS case 2: --cutadapt_first keeps every read with an insert, with both UMIs in the header')
@@ -153,5 +156,48 @@ with tempfile.TemporaryDirectory(prefix='cutadapt-first-') as temp:
     out, processes = run(d / 'no_adapter_given', dict(first, discard_untrimmed=True, adapter_threeprime=None), expect_ok=False)
     assert processes == [] and '--discard_untrimmed needs an adapter sequence' in out
     print('PASS case 6: --discard_untrimmed removes the read without adapter, and is refused without an adapter sequence')
+
+    # 7. Three UMI bases followed by one additional base: cut_end must remove
+    #    that fourth base, leaving all three barcode bases in the header.
+    three_base_expected = {name: (READS[name][0][:3], READS[name][1] + READS[name][2]) for name in kept}
+    for label, changes in (
+        ('default', dict(cutadapt_first=False)),
+        ('first', dict(cutadapt_first=True)),
+        ('native', dict(cutadapt_umi_5p=3, cutadapt_umi_3p=0, skip_umi_extract=True, umi_separator='_')),
+    ):
+        run_dir = d / ('three-base-' + label)
+        run(run_dir, dict(base, umi_pattern='NNN', umi_extract_method='string', cut_end=1, **changes))
+        assert records(run_dir / 'results/preprocessed/sample.filtered.fastq.gz') == three_base_expected
+    print('PASS case 7: 3 nt 5-prime UMI plus cut_end 1 preserves the barcode in all three extraction routes')
+
+    # 8. Quality trimming must neither delete a 3-prime UMI before extraction
+    #    nor leave low-quality insert bases protected by a high-quality UMI tail.
+    umi5, ins, umi3, adapter = READS['full']
+    sequence = umi5 + ins + umi3 + adapter
+    quality_input = d / 'quality.fastq.gz'
+    with gzip.open(str(quality_input), 'wt') as f:
+        qualities = {
+            'lowbarcode': 'I' * (len(umi5) + len(ins)) + '!' * (len(umi3) + len(adapter)),
+            'lowinsert': 'I' * (len(umi5) + len(ins) - 2) + '!!' + 'I' * (len(umi3) + len(adapter)),
+        }
+        for name, quality in qualities.items():
+            f.write('@%s\n%s\n+\n%s\n' % (name, sequence, quality))
+    quality_sheet = d / 'quality.csv'
+    quality_sheet.write_text('sample,fastq\nsample,%s\n' % quality_input)
+    for cut in (0, -1):
+        run_dir = d / ('quality%d' % cut)
+        run(run_dir, dict(base, input=str(quality_sheet), cutadapt_first=True,
+                          umi_pattern=ANCHORED_TO_READ_END, cut_end=cut))
+        assert records(run_dir / 'results/preprocessed/sample.filtered.fastq.gz') == {
+            'lowbarcode': (umi5 + umi3, ins[:cut] if cut else ins),
+            'lowinsert': (umi5 + umi3, ins[:len(ins) - 2 + cut]),
+        }
+        with gzip.open(str(run_dir / 'results/preprocessed/sample.filtered.fastq.gz'), 'rt') as f:
+            lines = f.read().splitlines()
+        assert all(q == 'I' * len(s) for s, q in zip(lines[1::4], lines[3::4]))
+        assert records(run_dir / 'results/preprocessed/sample.trimmed.fastq.gz') == {
+            'lowbarcode': (umi5 + umi3, ins), 'lowinsert': (umi5 + umi3, ins[:-2]),
+        }
+    print('PASS case 8: quality trimming protects UMIs, precedes cut_end and reaches the Ribocutter input')
 
 print('ALL PASS')
