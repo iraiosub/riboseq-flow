@@ -30,21 +30,23 @@ in all four combinations and a million-read fixture. Empty BAMs match at the
 aggregation level; both complete scripts retain the existing region table error
 with the locally installed tidyr version.
 
-A local benchmark with 1,000,000 distinct 28 nt reads over one transcript reduced
-peak process-tree RSS from 1,594 MiB to 615 MiB. Wall time was 22.7 s before and
-20.6 s after. The new run used three CPU slots. These are fixture measurements;
-actual memory also depends on the number of distinct distance/length groups
-retained for the existing R plots. Smaller batches and collection after every
-batch saved about 20 MiB but increased runtime, so the default remains 100,000
-alignments per batch.
+The updated implementation and all seven requested investigations are documented
+in [BENCHMARKS.md](BENCHMARKS.md), with raw measurements in
+[benchmark_results.json](benchmark_results.json). The repeated million-read
+benchmark now measures 197 MiB / 13.46 seconds, versus 621 MiB / 21.51 seconds
+for the previous implementation on the same host. The benchmark includes full
+artifact comparisons and tests both distant multimappers and distinct distances.
 
-The implementation uses temporary disk space for compact alignments, a SQLite
-database/index, external sorts and reduced tables, in a private directory under
-the task working directory. It removes that directory on success or a handled
-error. Allow more temporary disk than the compressed BAM size. Python and SQLite
-come from the existing QC image; no new R packages, Cython or container rebuild
-are required. `RIBOSEQ_QC_THREADS` is set internally from Nextflow's `task.cpus`;
-direct script execution defaults to one. It controls the compact TSV writer and
-SQLite's auxiliary sorting workers where supported by the SQLite build. SQLite
-uses a 16 MiB page cache, disk-backed temporary storage and no memory mapping; see
-[SQLite PRAGMA documentation](https://sqlite.org/pragma.html).
+The default path uses the existing pysam dependency and standard-library SQLite;
+it needs no new package or container. Extra natural-join keys and non-integer
+annotations keep the R fallback, as does an unavailable pysam import. Counting
+caches are bounded and spill to disk. R still receives complete distributions for
+unchanged reports and plots. Backend memory is controlled; reporting memory can
+grow with the number of exported groups.
+
+Temporary database/sort files live in a private task directory and are removed
+on success or a handled error. Allow more disk than the compressed BAM size.
+`RIBOSEQ_QC_THREADS` still comes from Nextflow's `task.cpus`; direct invocation
+defaults to one. `RIBOSEQ_QC_READER=r` can force the fallback for testing.
+`RIBOSEQ_QC_PROFILE=/absolute/path/trace.tsv` enables optional diagnostic timing;
+neither variable changes public R arguments or scientific output formats.

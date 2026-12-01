@@ -36,7 +36,7 @@ legacy_info <- function(bam, info) {
 
 for (expr in parse("bin/riboseq_qc.R")) {
   if (is.call(expr) && identical(expr[[1]], as.name("<-")) &&
-      identical(expr[[2]], as.name("get_info_from_bam"))) eval(expr)
+      is.symbol(expr[[2]]) && as.character(expr[[2]]) %in% c("get_info_from_bam", "qc_stage")) eval(expr)
 }
 Sys.setenv(PATH = paste(normalizePath("bin"), Sys.getenv("PATH"), sep = .Platform$path.sep),
            RIBOSEQ_QC_THREADS = "3")
@@ -64,6 +64,9 @@ tryCatch({
   rows <- c(rows,
     alignment('quoted"name', "tx1", 101L),
     alignment("missing_seq", "tx1", 100L, 0L, cigar = "28M"),
+    alignment("unmapped", "*", 0L, 28L, flag = 4L, cigar = "*"),
+    alignment("unmapped_with_reference", "tx1", 100L, 28L, flag = 4L, cigar = "*"),
+    alignment("unmapped_reverse", "tx1", 100L, 28L, flag = 20L, cigar = "*"),
     alignment("indel", "tx1", 100L, 33L, cigar = "28M5I"),
     alignment("clipped", "tx1", 100L, 30L, cigar = "2S28M"),
     alignment("tie", "tx2", 101L), alignment("tie", "tx3", 800L),
@@ -87,6 +90,9 @@ tryCatch({
     }
   }
   compare(bam, info_path)
+  Sys.setenv(RIBOSEQ_QC_READER = "r")
+  compare(bam, info_path, c(1L, 7L, 113L, 25000L))
+  Sys.unsetenv("RIBOSEQ_QC_READER")
   # Old dplyr's locale grouping, also available as a compatibility option today.
   options(dplyr.legacy_locale = TRUE)
   compare(bam, info_path, 37L)
@@ -114,5 +120,15 @@ tryCatch({
   fwrite(mutate(info, cds_start = NA_integer_, cds_end = NA_integer_),
          info_path, sep = "\t", na = "NA")
   compare(bam, info_path, 89L)
+  # Decimal serialization must not merge distinct CDS values before selection.
+  writeLines(c("transcript_id\tcds_start\tcds_end\tcds_length",
+               "tx1\t100\t300\t200",
+               "tx2\t140\t600\t460.0000000000001",
+               "tx3\t80\t540\t460.0000000000002"), info_path)
+  compare(bam, info_path, 47L)
+  # dplyr keeps NaN and NA groups separate; infinities must also round-trip.
+  writeLines(c("transcript_id\tcds_start\tcds_end\tcds_length",
+               "tx1\tNaN\t300\t200", "tx2\tNA\t600\t460", "tx3\tInf\t540\t460"), info_path)
+  compare(bam, info_path, 59L)
 }, finally = unlink(root, recursive = TRUE))
 cat("PASS: exact table values, types and order match the former R algorithm\n")

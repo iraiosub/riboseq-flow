@@ -14,13 +14,13 @@ spec.loader.exec_module(qc_tables)
 
 
 class TablesTest(unittest.TestCase):
-    def run_tables(self, rows, threads=1, collate=None):
+    def run_tables(self, rows, threads=1, collate=None, **options):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             input_path = root / "alignments.tsv"
             with input_path.open("w", newline="") as handle:
                 csv.writer(handle, delimiter="\t").writerows(rows)
-            qc_tables.reduce_tables(input_path, root, threads, collate)
+            qc_tables.reduce_tables(input_path, root, threads, collate, **options)
             tables = {}
             for name in ("frame", "start_dist", "end_dist", "length", "region"):
                 with (root / (name + ".tsv")).open(newline="") as handle:
@@ -87,6 +87,27 @@ class TablesTest(unittest.TestCase):
                          rng.randrange(18, 40), start, start - 900, start % 3,
                          "5UTR" if start < 0 else "CDS"))
         self.assertEqual(self.run_tables(rows, 3), self.oracle(rows))
+
+    def test_spills_preserve_missing_keys_counts_and_first_order(self):
+        rows = [("read" + str(i), 100, 28 + i % 3,
+                 "" if i % 7 == 0 else i - 100, i - 200,
+                 "" if i % 7 == 0 else (i - 100) % 3, "CDS")
+                for i in range(450)]
+        rows += [("again" + str(i), 100, 28, 0, -100, 0, "CDS") for i in range(70)]
+        for limit in (1, 17, 100):
+            self.assertEqual(self.run_tables(rows, group_limit=limit, signature_limit=11),
+                             self.oracle(rows))
+
+    def test_hexadecimal_doubles_preserve_close_cds_ties(self):
+        rows = [("tie", "0x1.0000000000001p+0", 28, -1, -100, 2, "5UTR"),
+                ("tie", "0x1.0000000000002p+0", 29, 0, -100, 0, "CDS")]
+        expected = self.oracle([("tie", 1.0, 29, 0, -100, 0, "CDS")])
+        self.assertEqual(self.run_tables(rows), expected)
+
+    def test_nan_groups_remain_distinct_from_na_across_spills(self):
+        rows = [("read" + str(i), 100, 28, "NaN" if i % 2 else "", -100,
+                 "NaN" if i % 2 else "", "CDS") for i in range(40)]
+        self.assertEqual(self.run_tables(rows, group_limit=2, signature_limit=1), self.oracle(rows))
 
     def test_empty_input_has_all_headers(self):
         self.assertEqual(self.run_tables([]), self.oracle([]))

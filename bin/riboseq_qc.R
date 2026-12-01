@@ -3,11 +3,18 @@
 # Script for QC analyses. Originally written by Oscar Wilkins.
 # Modified by Ira Iosub 24.01.2023
 
-suppressPackageStartupMessages(library(tidyverse))
-suppressPackageStartupMessages(library(Rsamtools))
-suppressPackageStartupMessages(library(patchwork))
-suppressPackageStartupMessages(library(data.table))
-suppressPackageStartupMessages(library(optparse))
+# Diagnostic tracing is opt-in and never changes a scientific output.
+qc_stage <- function(name, code) {
+  path <- Sys.getenv("RIBOSEQ_QC_PROFILE")
+  if (!nzchar(path)) return(force(code))
+  event <- function(action) cat(sprintf("%.6f\t%d\t%s\t%s\n", as.numeric(Sys.time()),
+                                       Sys.getpid(), name, action), file = path, append = TRUE)
+  event("start")
+  on.exit(event("end"))
+  force(code)
+}
+qc_stage("load_data.table", suppressPackageStartupMessages(library(data.table)))
+qc_stage("load_optparse", suppressPackageStartupMessages(library(optparse)))
 
 # =========
 # Options and paths
@@ -25,67 +32,118 @@ opt_parser = OptionParser(option_list = option_list)
 opt <- parse_args(opt_parser)
 
 
-# Read only a bounded batch of BAM fields. QNAME selection and counting spill
-# to SQLite through a standard-library Python helper; R retains only QC tables.
-get_info_from_bam <- function(bam, info, yield_size = 100000L) {
+# Use the existing pysam dependency for ordinary transcript annotations. Keep
+# Rsamtools/R's natural join for unusual shared keys or non-integer annotations.
+get_info_from_bam <- function(bam, info, yield_size = 25000L) {
   info.df <- fread(info)
   scratch <- tempfile("riboseq-qc-", tmpdir = getwd())
   dir.create(scratch)
   on.exit(unlink(scratch, recursive = TRUE), add = TRUE)
-  compact_path <- file.path(scratch, "alignments.tsv")
-  file.create(compact_path)
-
   threads <- suppressWarnings(as.integer(Sys.getenv("RIBOSEQ_QC_THREADS", "1")))
   if (is.na(threads) || threads < 1L) threads <- 1L
-  # Include any additional natural-join keys present in the annotation, just as
-  # the original inner_join() did. Sequence length (including absent sequences)
-  # must be retained; BAM query width is not equivalent for every record.
-  fields <- unique(c("qname", "rname", "strand", "pos", "seq",
-                     intersect(names(info.df), scanBamWhat())))
-  join_keys <- intersect(c(setdiff(fields, "rname"), "rl", "transcript_id"), names(info.df))
-  info.df <- info.df[, unique(c(join_keys, "cds_start", "cds_end", "cds_length")), with = FALSE]
-  handle <- BamFile(bam, yieldSize = yield_size)
-  open(handle)
-  on.exit(if (isOpen(handle)) close(handle), add = TRUE)
-  param <- ScanBamParam(what = fields)
-  bam.df <- NULL
-  repeat {
-    chunk <- scanBam(handle, param = param)[[1]]
-    if (!length(chunk$qname)) break
-    bam.df <- data.frame(chunk) %>%
-      mutate(rl = str_length(seq)) %>%
-      dplyr::rename(transcript_id = rname)
-    bam.df <- inner_join(bam.df, info.df,
-                         by = intersect(names(bam.df), names(info.df))) %>%
-      dplyr::filter(strand == "+") %>%
-      transmute(qname, cds_length, rl,
-                distance_from_start = pos - cds_start,
-                distance_from_end = pos - cds_end,
-                frame = distance_from_start %% 3,
-                region = case_when(pos < cds_start ~ "5UTR",
-                                   pos > cds_end ~ "3UTR",
-                                   TRUE ~ "CDS"))
-    fwrite(bam.df, compact_path, sep = "\t", append = TRUE,
-           col.names = FALSE, na = "", quote = "auto", nThread = threads)
-  }
-  close(handle)
-  rm(chunk, bam.df)
-  invisible(gc())
 
-  # Nextflow makes bin/ available on PATH. Also support direct Rscript execution.
   helper <- Sys.which("riboseq_qc_tables.py")
   if (!nzchar(helper)) {
     script <- sub("^--file=", "", commandArgs()[grepl("^--file=", commandArgs())][1])
     helper <- file.path(dirname(normalizePath(script)), "riboseq_qc_tables.py")
   }
-  args <- c(shQuote(helper), shQuote(compact_path), shQuote(scratch),
-            "--threads", threads)
-  # dplyr < 1.1 grouped QNAMEs in the session's collation; newer dplyr uses C.
+  helper_args <- c(shQuote(scratch), "--threads", threads)
   if (packageVersion("dplyr") < "1.1.0" || isTRUE(getOption("dplyr.legacy_locale"))) {
-    args <- c(args, "--collate", shQuote(Sys.getlocale("LC_COLLATE")))
+    helper_args <- c(helper_args, "--collate", shQuote(Sys.getlocale("LC_COLLATE")))
   }
-  status <- system2("python3", args)
-  if (status != 0L) stop("Disk-backed riboseq QC table generation failed")
+  run_helper <- function(input, extra = character()) {
+    system2("python3", c(shQuote(helper), shQuote(input), helper_args, extra))
+  }
+
+  required <- c("transcript_id", "cds_start", "cds_end", "cds_length")
+  shared <- c("qname", "flag", "strand", "pos", "qwidth", "mapq", "cigar",
+              "mrnm", "mpos", "isize", "seq", "qual", "rl")
+  integer_column <- function(x) is.integer(x) || (is.logical(x) && all(is.na(x)))
+  standard <- !anyDuplicated(names(info.df)) && all(required %in% names(info.df)) && is.character(info.df$transcript_id) &&
+    !any(shared %in% names(info.df)) &&
+    all(vapply(info.df[, c("cds_start", "cds_end", "cds_length"), with = FALSE], integer_column, logical(1)))
+  status <- 69L
+  if (standard && Sys.getenv("RIBOSEQ_QC_READER", "auto") != "r") {
+    annotation_path <- file.path(scratch, "annotation.tsv")
+    fwrite(info.df[, required, with = FALSE], annotation_path, sep = "\t", na = "", nThread = threads)
+    status <- qc_stage("python_reduce", run_helper(annotation_path, c("--bam", shQuote(bam))))
+    # Exit 69 means the optional existing pysam dependency cannot be imported.
+    # Scientific/data errors fail the task instead of silently changing readers.
+    if (!status %in% c(0L, 69L)) stop("Disk-backed riboseq QC table generation failed")
+  }
+
+  if (status == 69L) {
+    qc_stage("load_Rsamtools", suppressPackageStartupMessages(library(Rsamtools)))
+    compact_path <- file.path(scratch, "alignments.tsv")
+    file.create(compact_path)
+    fields <- unique(c("qname", "rname", "strand", "pos", "seq",
+                       intersect(names(info.df), scanBamWhat())))
+    join_keys <- intersect(c(setdiff(fields, "rname"), "rl", "transcript_id"), names(info.df))
+    annotation <- info.df[, unique(c(join_keys, "cds_start", "cds_end", "cds_length")), with = FALSE]
+    if (standard) {
+      setindexv(annotation, "transcript_id")
+    } else {
+      # Retain dplyr's coercion and NA matching for every other natural join.
+      suppressPackageStartupMessages(library(dplyr))
+      suppressPackageStartupMessages(library(stringr))
+    }
+    previous_threads <- setDTthreads(threads)
+    on.exit(setDTthreads(previous_threads), add = TRUE)
+    handle <- BamFile(bam, yieldSize = yield_size)
+    open(handle)
+    on.exit(if (isOpen(handle)) close(handle), add = TRUE)
+    param <- ScanBamParam(what = fields)
+    bam.df <- NULL
+    repeat {
+      chunk <- qc_stage("bam_read", scanBam(handle, param = param)[[1]])
+      if (!length(chunk$qname)) break
+      bam.df <- qc_stage("annotation_join", {
+        if (standard) {
+          valid <- which(chunk$strand == "+")
+          reads <- data.table(qname = chunk$qname[valid],
+                              transcript_id = as.character(chunk$rname[valid]),
+                              pos = chunk$pos[valid], rl = BiocGenerics::width(chunk$seq)[valid])
+          joined <- annotation[reads, on = "transcript_id", nomatch = 0L, allow.cartesian = TRUE]
+          ds <- joined$pos - joined$cds_start
+          de <- joined$pos - joined$cds_end
+          region <- rep("CDS", nrow(joined))
+          region[which(joined$pos > joined$cds_end)] <- "3UTR"
+          region[which(joined$pos < joined$cds_start)] <- "5UTR"
+          data.table(qname = joined$qname, cds_length = joined$cds_length, rl = joined$rl,
+                      distance_from_start = ds, distance_from_end = de, frame = ds %% 3, region = region)
+        } else {
+          reads <- data.frame(chunk) %>% mutate(rl = str_length(seq)) %>%
+            dplyr::rename(transcript_id = rname)
+          inner_join(reads, annotation, by = intersect(names(reads), names(annotation))) %>%
+            dplyr::filter(strand == "+") %>%
+            transmute(qname, cds_length, rl, distance_from_start = pos - cds_start,
+                      distance_from_end = pos - cds_end, frame = distance_from_start %% 3,
+                      region = case_when(pos < cds_start ~ "5UTR", pos > cds_end ~ "3UTR", TRUE ~ "CDS"))
+        }
+      })
+      qc_stage("tsv_write", {
+        if (!standard) {
+          # Preserve every bit before read selection/grouping, even for unusual
+          # fractional annotations. Decimal TSV formatting can merge close ties.
+          for (column in names(bam.df)) {
+            x <- bam.df[[column]]
+            if (is.double(x) && !inherits(x, "integer64")) {
+              value <- sprintf("%a", x)
+              value[is.na(x) & !is.nan(x)] <- ""
+              bam.df[[column]] <- value
+            }
+          }
+        }
+        fwrite(bam.df, compact_path, sep = "\t", append = TRUE,
+               col.names = FALSE, na = "", quote = "auto", nThread = threads)
+      })
+    }
+    close(handle)
+    rm(chunk, bam.df)
+    invisible(gc())
+    status <- qc_stage("python_reduce", run_helper(compact_path))
+    if (status != 0L) stop("Disk-backed riboseq QC table generation failed")
+  }
   read_table <- function(name) {
     classes <- switch(name,
       frame = c(frame = "numeric", read_length = "integer", n = "integer"),
@@ -93,12 +151,11 @@ get_info_from_bam <- function(bam, info, yield_size = 100000L) {
       end_dist = c(rl = "integer", distance_from_end = if (is.double(info.df$cds_end)) "numeric" else "integer", n = "integer"),
       length = c(rl = "integer", number_of_reads = "integer"),
       region = c(region = "character", region_counts = "integer"))
-    as_tibble(setDF(fread(file.path(scratch, paste0(name, ".tsv")),
-                          colClasses = classes, na.strings = "")))
+    tibble::as_tibble(setDF(fread(file.path(scratch, paste0(name, ".tsv")),
+                                 colClasses = classes, na.strings = "")))
   }
   list(frame = read_table("frame"), start_dist = read_table("start_dist"),
-       end_dist = read_table("end_dist"), length = read_table("length"),
-       region = read_table("region"))
+       end_dist = read_table("end_dist"), length = read_table("length"), region = read_table("region"))
 }
 
 # Get sample name
@@ -107,15 +164,21 @@ actual_name <- opt$output_prefix
 message(paste0("Analysing ", actual_name))
 
 
-# Define minimum and max read length based on the expected length parameter
+riboseq_info <- get_info_from_bam(opt$bam, opt$transcript_info)
+
+# Reporting starts after the BAM/database stage, so plotting packages do not
+# remain resident alongside the BAM reader or database working set.
+qc_stage("load_reporting", {
+  suppressPackageStartupMessages(library(dplyr))
+  suppressPackageStartupMessages(library(tidyr))
+  suppressPackageStartupMessages(library(readr))
+  suppressPackageStartupMessages(library(stringr))
+  suppressPackageStartupMessages(library(ggplot2))
+  suppressPackageStartupMessages(library(patchwork))
+})
 min_length <- str_split(opt$expected_length, ":")[[1]][1]
 max_length <- str_split(opt$expected_length, ":")[[1]][2]
 
-# =========
-# Frame, distance from start and end codon analyses using transcriptomic coord
-# =========
-
-riboseq_info <- get_info_from_bam(opt$bam, opt$transcript_info)
 
 fwrite(riboseq_info$frame, paste0(actual_name, "_frame_qc.tsv.gz"), sep = "\t", row.names = FALSE)
 fwrite(riboseq_info$start_dist, paste0(actual_name, "_start_dist_qc.tsv.gz"), sep = "\t", row.names = FALSE)
@@ -262,7 +325,7 @@ fwrite(frame_mqc.df, paste0(actual_name, "_frame_mqc.tsv"), sep = "\t", row.name
 most_abundant_length <- useful_length.df %>%
   dplyr::slice_max(number_of_reads, with_ties = FALSE) %>%
   pull(rl) %>%
-  first()
+  data.table::first()
 
 most_abundant_frame.df <- riboseq_info$frame %>%
   dplyr::filter(read_length == most_abundant_length) %>%
@@ -477,6 +540,6 @@ fig <- ((p1 + ggtitle(paste("Sample:", actual_name),
   (premapping_plot | mapping_plot | duplication_plot)
 
 # Save results
-ggsave(paste0(actual_name, ".qc_results.pdf"), plot = fig, dpi = 300, height = 18, width = 12)
+qc_stage("pdf", ggsave(paste0(actual_name, ".qc_results.pdf"), plot = fig, dpi = 300, height = 18, width = 12))
 fwrite(summary_df, paste0(actual_name, ".qc_results.tsv.gz"), sep = "\t", row.names = FALSE)
 
