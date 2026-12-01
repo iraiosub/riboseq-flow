@@ -27,6 +27,11 @@ workflow PREPROCESS_READS {
         log.warn "--cutadapt_first has no effect unless both UMI extraction and trimming are enabled."
     }
 
+    // Without an adapter to look for, cutadapt would discard every read
+    if (params.discard_untrimmed && !params.skip_trimming && !params.adapter_threeprime && !params.adapter_fiveprime) {
+        error "--discard_untrimmed needs an adapter sequence (--adapter_threeprime or --adapter_fiveprime)."
+    }
+
     if (cutadapt_first) {
 
         // Adapters and low quality bases are trimmed before UMI extraction, so that UMIs at the 3' end

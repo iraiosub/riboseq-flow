@@ -180,7 +180,7 @@ The pipeline supports UMI-based deduplication. If UMIs were used, you must expli
 - `--cutadapt_first` trims adapters and low quality bases before UMI extraction, instead of after. By default, not enabled. Use for UMIs at the 3' end of the read, or split between both ends (see below).
 - `--umi_separator` specifies the UMI barcode separator (default: `_`; use `rbc:` if Ultraplex was used for demultiplexing)
 
-**UMIs at the 3' end of the read:** by default UMIs are extracted from the raw reads, where a 3' UMI is followed by the 3' adapter. The pattern then has to match the adapter itself (e.g. `(?P<umi_1>.{4})(?P<discard_1>TGGAATTCTC.*)$`), and reads with a sequencing error in the adapter, or with only a few bases of it, do not match and are discarded. With `--cutadapt_first`, `cutadapt` removes the adapter first, tolerating errors and partial adapters, and the pattern is anchored to the end of the trimmed read instead (e.g. `--umi_extract_method regex --umi_pattern '^(?P<umi_1>.{4}).*?(?P<umi_2>.{4})$'` for 4 nt UMIs at both ends). Bases are still cut from read ends (`--cut_end`) and reads filtered on length after UMI extraction, as in the default order. Note that in a read where no adapter was found, the last bases of the insert are taken as the 3' UMI.
+**UMIs at the 3' end of the read:** by default UMIs are extracted from the raw reads, where a 3' UMI is followed by the 3' adapter. The pattern then has to match the adapter itself (e.g. `(?P<umi_1>.{4})(?P<discard_1>TGGAATTCTC.*)$`), and reads with a sequencing error in the adapter, or with only a few bases of it, do not match and are discarded. With `--cutadapt_first`, `cutadapt` removes the adapter first, tolerating errors and partial adapters, and the pattern is anchored to the end of the trimmed read instead (e.g. `--umi_extract_method regex --umi_pattern '^(?P<umi_1>.{4}).*?(?P<umi_2>.{4})$'` for 4 nt UMIs at both ends). Bases are still cut from read ends (`--cut_end`) and reads filtered on length after UMI extraction, as in the default order. In a read where no adapter was found, the last bases of the read are taken as the 3' UMI, although they may not be the UMI: add `--discard_untrimmed` to discard such reads.
 
 #### Read trimming and filtering options
 
@@ -193,6 +193,7 @@ UMIs are extracted before step (i) by default, or between steps (i) and (ii) wit
 - `--adapter_threeprime` sequence of 3' adapter (equivalent to `-a` in `cutadapt`)
 - `--adapter_fiveprime` sequence of 5' adapter (equivalent to `-g` in `cutadapt`)
 - `--times_trimmed` number of times a read will be adaptor trimmed (default: `1`)
+- `--discard_untrimmed` discard reads in which no adapter was found (equivalent to `--discard-untrimmed` in `cutadapt`). By default, not enabled. Requires `--adapter_threeprime` or `--adapter_fiveprime`.
 - `--cut_end` number of nucleotides to be trimmed from 5' or 3' end of reads (equivalent to `-u` in `cutadapt`). Supply positive values for trimming from the 5' end, and negative values for trimming from the 3'end (default `0`, no residues are trimmed). 
 
 **Important:**: This step is perfomed after adapter trimming, and after UMIs have been moved to the read header. Useful for libraries where non-templated nucleotides are part of the read and need trimming (e.g. template-switching, OTTR libraries).

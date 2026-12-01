@@ -30,7 +30,7 @@ READS = {
 }
 
 
-def run(run_dir, params):
+def run(run_dir, params, expect_ok=True):
     run_dir.mkdir()
     params_file = run_dir / 'params.json'
     params_file.write_text(json.dumps(params))
@@ -38,7 +38,7 @@ def run(run_dir, params):
         ['-params-file', str(params_file), '-ansi-log', 'false']
     r = subprocess.run(cmd, cwd=str(run_dir), universal_newlines=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     print(r.stdout)
-    assert r.returncode == 0, 'exit %d' % r.returncode
+    assert (r.returncode == 0) == expect_ok, 'exit %d, expected ok=%s' % (r.returncode, expect_ok)
     processes = sorted(name.split(':')[-1] for name in re.findall(r'Submitted process > (\S+)', r.stdout))
     return r.stdout, processes
 
@@ -131,5 +131,27 @@ with tempfile.TemporaryDirectory(prefix='cutadapt-first-') as temp:
     assert processes == ['UMITOOLS_EXTRACT'], processes
     assert '--cutadapt_first has no effect' in out
     print('PASS case 5: --cutadapt_first with --skip_trimming warns and changes nothing')
+
+    # 6. A read with no adapter at all (insert longer than the read). With --cutadapt_first its last
+    #    bases are taken as the 3' UMI; --discard_untrimmed removes it, in either order.
+    NO_ADAPTER = 'AGAG' + insert(46)
+    with gzip.open(str(d / 'reads_no_adapter.fastq.gz'), 'wt') as f:
+        for name, sequence in [(n, ''.join(p)) for n, p in READS.items()] + [('noadapter', NO_ADAPTER)]:
+            f.write('@%s\n%s\n+\n%s\n' % (name, sequence, 'I' * len(sequence)))
+    (d / 'samplesheet_no_adapter.csv').write_text('sample,fastq\nsample,%s\n' % (d / 'reads_no_adapter.fastq.gz'))
+    first = dict(base, input=str(d / 'samplesheet_no_adapter.csv'), umi_pattern=ANCHORED_TO_READ_END, cutadapt_first=True)
+    run(d / 'kept', first)
+    assert records(d / 'kept/results/preprocessed/sample.filtered.fastq.gz') == \
+        dict(expected(kept), noadapter=(NO_ADAPTER[:4] + NO_ADAPTER[-4:], NO_ADAPTER[4:-4]))
+    run(d / 'discarded', dict(first, discard_untrimmed=True))
+    assert records(d / 'discarded/results/preprocessed/sample.filtered.fastq.gz') == expected(kept)
+    out, processes = run(d / 'discarded_default', dict(first, cutadapt_first=False, discard_untrimmed=True,
+                                                       umi_pattern='NNNN', umi_extract_method='string'))
+    assert processes == ['CUTADAPT', 'UMITOOLS_EXTRACT'], processes
+    assert records(d / 'discarded_default/results/preprocessed/sample.filtered.fastq.gz') == \
+        expected(kept, three_prime_umi_in_header=False)
+    out, processes = run(d / 'no_adapter_given', dict(first, discard_untrimmed=True, adapter_threeprime=None), expect_ok=False)
+    assert processes == [] and '--discard_untrimmed needs an adapter sequence' in out
+    print('PASS case 6: --discard_untrimmed removes the read without adapter, and is refused without an adapter sequence')
 
 print('ALL PASS')

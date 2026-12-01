@@ -20,7 +20,9 @@ of UMIs only and a read of adapter only. It checks that:
 3. `--cut_end` still acts after UMI extraction, and length filtering last;
 4. a 5' UMI given as a string pattern works in this order, with reads left shorter
    than the UMI dropped before UMI-tools sees them (it fails on them otherwise);
-5. `--cutadapt_first` with `--skip_trimming` warns and takes the default path.
+5. `--cutadapt_first` with `--skip_trimming` warns and takes the default path;
+6. a read with no adapter keeps its last bases as the 3' UMI with
+   `--cutadapt_first`, is removed by `--discard_untrimmed` in either order, and
+   `--discard_untrimmed` without an adapter sequence is refused.
 
-It does not cover reads without any adapter, quality trimming, or the steps
-downstream of preprocessing.
+It does not cover quality trimming or the steps downstream of preprocessing.

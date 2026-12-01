@@ -38,6 +38,7 @@ process CUTADAPT {
     if (params.adapter_fiveprime) adapter_args += " -g '${params.adapter_fiveprime.replace("'", "'\\''")}'"
     if (params.adapter_threeprime && params.adapter_fiveprime && params.times_trimmed < 2) params.times_trimmed = 2
     adapter_args += " -n ${params.times_trimmed}"
+    if (params.discard_untrimmed) adapter_args += " --discard-untrimmed"
 
     // Define args for cutting bases from the end of the reads
     cut_args = " -j ${task.cpus} -u ${params.cut_end} -o ${sample_id}.cut.fastq.gz"
@@ -104,6 +105,7 @@ process CUTADAPT_TRIM {
     if (params.adapter_threeprime) adapter_args += " -a '${params.adapter_threeprime.replace("'", "'\\''")}'"
     if (params.adapter_fiveprime) adapter_args += " -g '${params.adapter_fiveprime.replace("'", "'\\''")}'"
     adapter_args += " -n ${times_trimmed}"
+    if (params.discard_untrimmed) adapter_args += " --discard-untrimmed"
 
     """
     cutadapt ${trim_args}${adapter_args} $reads > ${sample_id}.cutadapt_trim.log

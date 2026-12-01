@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 ### Added
 - `--cutadapt_first` to trim adapters before UMI extraction, for UMIs at the 3' end of the read or split between both ends. The default order is unchanged.
+- `--discard_untrimmed` to discard reads in which no adapter was found.
 
 ---
 ## [v1.4.0] - 2026-11-25
