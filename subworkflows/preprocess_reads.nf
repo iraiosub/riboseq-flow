@@ -3,7 +3,7 @@
 // Specify DSL2
 nextflow.enable.dsl=2
 
-include { CUTADAPT } from '../modules/local/cutadapt.nf'
+include { CUTADAPT; CUTADAPT_TRIM; CUTADAPT_CUT_FILTER } from '../modules/local/cutadapt.nf'
 include { UMITOOLS_EXTRACT } from '../modules/local/umitools.nf'
 
 // reads.into { reads_raw; reads_trimmed }
@@ -20,8 +20,31 @@ workflow PREPROCESS_READS {
 
     main:
     ch_versions = Channel.empty()
-    
-    if (params.with_umi && !params.skip_umi_extract) {
+
+    // --cutadapt_first only changes the order of UMI extraction and adapter trimming, so both must be enabled
+    cutadapt_first = params.cutadapt_first && params.with_umi && !params.skip_umi_extract && !params.skip_trimming
+    if (params.cutadapt_first && !cutadapt_first) {
+        log.warn "--cutadapt_first has no effect unless both UMI extraction and trimming are enabled."
+    }
+
+    if (cutadapt_first) {
+
+        // Adapters and low quality bases are trimmed before UMI extraction, so that UMIs at the 3' end
+        // of the read can be anchored to the end of the trimmed read rather than to the adapter sequence.
+        // Cutting bases from read ends and length filtering still follow UMI extraction, as in the default order.
+        CUTADAPT_TRIM(reads)
+        UMITOOLS_EXTRACT(CUTADAPT_TRIM.out.trimmed_fastq)
+        CUTADAPT_CUT_FILTER(UMITOOLS_EXTRACT.out.fastq)
+        ch_versions = ch_versions.mix(CUTADAPT_TRIM.out.versions, UMITOOLS_EXTRACT.out.versions, CUTADAPT_CUT_FILTER.out.versions)
+
+        trimmed_fastq = UMITOOLS_EXTRACT.out.fastq
+        cut_fastq = CUTADAPT_CUT_FILTER.out.cut_fastq
+        fastq = CUTADAPT_CUT_FILTER.out.filtered_fastq
+        logs = CUTADAPT_TRIM.out.log
+            .join(CUTADAPT_CUT_FILTER.out.log)
+            .map { sample_id, trim_log, cut_filter_logs -> [ sample_id, [ trim_log ] + cut_filter_logs ] }
+
+    } else if (params.with_umi && !params.skip_umi_extract) {
 
         UMITOOLS_EXTRACT(reads)
         ch_versions = ch_versions.mix(UMITOOLS_EXTRACT.out.versions)

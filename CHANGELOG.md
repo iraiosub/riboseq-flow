@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
+## [Unreleased]
+### Added
+- `--cutadapt_first` to trim adapters before UMI extraction, for UMIs at the 3' end of the read or split between both ends. The default order is unchanged.
+
+---
 ## [v1.4.0] - 2026-11-25
 ### Added
 - `--psite_length_range` for P-site length filtering independently of read QC.
