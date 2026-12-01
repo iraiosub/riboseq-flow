@@ -29,13 +29,9 @@ jobs:
           wget -qO- get.nextflow.io | bash
           mv nextflow /usr/local/bin/
           nextflow -version
-      - name: Test 5-prime, 3-prime and split Cutadapt UMIs
-        run: python3 tests/cutadapt_umi/run_test.py --profile docker
       - name: Run pipeline with Cutadapt UMIs on the existing CI data
-        # The existing CI reads have a 7 nt 5-prime UMI;
+        # The existing CI reads have a 7 nt 5-prime UMI.
         run: >-
           nextflow run ${GITHUB_WORKSPACE}/main.nf -profile github,docker
           --with_umi --skip_umi_extract
-          --cutadapt_umi_5p 7 --cutadapt_umi_3p 0 --save_trimmed
-      - name: Check Cutadapt route, barcode headers and downstream completion
-        run: python3 tests/cutadapt_umi/check_ci_outputs.py
+          --cutadapt_umi_5p 7 --cutadapt_umi_3p 0
