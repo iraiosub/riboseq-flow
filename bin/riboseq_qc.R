@@ -25,71 +25,81 @@ opt_parser = OptionParser(option_list = option_list)
 opt <- parse_args(opt_parser)
 
 
-# If a read is assigned to 2 overlapping transcripts belonging to different genes, pick the one mapped to transcript with longest CDS
-keep_unique_reads <- function(bam_info) {
-  
-  multi.ls <- bam_info$qname[duplicated(bam_info$qname)]
-  
-  # If we dont separate the df, slice_max is very slow
-  multi.df <- bam_info %>%
-    dplyr::filter(qname %in% multi.ls)
-  
-  original_uniq.df <- anti_join(bam_info, multi.df, by = "qname")
-  
-  multi2uniq.df <- multi.df %>%
-    group_by(qname) %>%
-    dplyr::slice_max(cds_length, with_ties = FALSE) %>%
-    ungroup()
-  
-  uniq.df <- rbind(original_uniq.df, multi2uniq.df)
-  stopifnot(length(unique((bam_info$qname))) == nrow(uniq.df))
-  
-  return(uniq.df)
-  
-}
-
-# A function that extracts relevant positional information from transcriptomic bam for representative protein-coding transcripts
-get_info_from_bam <- function(bam, info) {
-
+# Read only a bounded batch of BAM fields. QNAME selection and counting spill
+# to SQLite through a standard-library Python helper; R retains only QC tables.
+get_info_from_bam <- function(bam, info, yield_size = 100000L) {
   info.df <- fread(info)
+  scratch <- tempfile("riboseq-qc-", tmpdir = getwd())
+  dir.create(scratch)
+  on.exit(unlink(scratch, recursive = TRUE), add = TRUE)
+  compact_path <- file.path(scratch, "alignments.tsv")
+  file.create(compact_path)
 
-  # Add sample name, keep only pcoding transcripts mapping reads
-  bam.df <- data.frame(scanBam(bam)) %>%
+  threads <- suppressWarnings(as.integer(Sys.getenv("RIBOSEQ_QC_THREADS", "1")))
+  if (is.na(threads) || threads < 1L) threads <- 1L
+  # Include any additional natural-join keys present in the annotation, just as
+  # the original inner_join() did. Sequence length (including absent sequences)
+  # must be retained; BAM query width is not equivalent for every record.
+  fields <- unique(c("qname", "rname", "strand", "pos", "seq",
+                     intersect(names(info.df), scanBamWhat())))
+  join_keys <- intersect(c(setdiff(fields, "rname"), "rl", "transcript_id"), names(info.df))
+  info.df <- info.df[, unique(c(join_keys, "cds_start", "cds_end", "cds_length")), with = FALSE]
+  handle <- BamFile(bam, yieldSize = yield_size)
+  open(handle)
+  on.exit(if (isOpen(handle)) close(handle), add = TRUE)
+  param <- ScanBamParam(what = fields)
+  bam.df <- NULL
+  repeat {
+    chunk <- scanBam(handle, param = param)[[1]]
+    if (!length(chunk$qname)) break
+    bam.df <- data.frame(chunk) %>%
       mutate(rl = str_length(seq)) %>%
-      dplyr::rename(transcript_id = rname) %>%
-      inner_join(info.df) %>%
-      dplyr::filter(strand == "+") # only keep sense reads
-  
-  bam.df <- keep_unique_reads(bam.df) %>%
-      mutate(distance_from_start = pos - cds_start,
-        distance_from_end = pos - cds_end) %>%
-      mutate(frame = distance_from_start %% 3)
+      dplyr::rename(transcript_id = rname)
+    bam.df <- inner_join(bam.df, info.df,
+                         by = intersect(names(bam.df), names(info.df))) %>%
+      dplyr::filter(strand == "+") %>%
+      transmute(qname, cds_length, rl,
+                distance_from_start = pos - cds_start,
+                distance_from_end = pos - cds_end,
+                frame = distance_from_start %% 3,
+                region = case_when(pos < cds_start ~ "5UTR",
+                                   pos > cds_end ~ "3UTR",
+                                   TRUE ~ "CDS"))
+    fwrite(bam.df, compact_path, sep = "\t", append = TRUE,
+           col.names = FALSE, na = "", quote = "auto", nThread = threads)
+  }
+  close(handle)
+  rm(chunk, bam.df)
+  invisible(gc())
 
-  frame.df <- bam.df %>% 
-    group_by(frame, rl) %>%
-    mutate(n = n()) %>%
-    select(frame, read_length = rl, n) %>%
-    unique() %>%
-    ungroup()
-
-  start_dist.df <- bam.df %>%
-    group_by(rl, distance_from_start) %>%
-    mutate(n = n()) %>%
-    select(rl, distance_from_start, n) %>%
-    unique() %>%
-    ungroup()
-
-  end_dist.df <- bam.df %>%
-    group_by(rl, distance_from_end) %>%
-    mutate(n = n()) %>%
-    select(rl, distance_from_end, n) %>%
-    unique() %>%
-    ungroup()
-
-  return(list(bam = bam.df, frame = frame.df, start_dist = start_dist.df, end_dist = end_dist.df))
-
+  # Nextflow makes bin/ available on PATH. Also support direct Rscript execution.
+  helper <- Sys.which("riboseq_qc_tables.py")
+  if (!nzchar(helper)) {
+    script <- sub("^--file=", "", commandArgs()[grepl("^--file=", commandArgs())][1])
+    helper <- file.path(dirname(normalizePath(script)), "riboseq_qc_tables.py")
+  }
+  args <- c(shQuote(helper), shQuote(compact_path), shQuote(scratch),
+            "--threads", threads)
+  # dplyr < 1.1 grouped QNAMEs in the session's collation; newer dplyr uses C.
+  if (packageVersion("dplyr") < "1.1.0" || isTRUE(getOption("dplyr.legacy_locale"))) {
+    args <- c(args, "--collate", shQuote(Sys.getlocale("LC_COLLATE")))
+  }
+  status <- system2("python3", args)
+  if (status != 0L) stop("Disk-backed riboseq QC table generation failed")
+  read_table <- function(name) {
+    classes <- switch(name,
+      frame = c(frame = "numeric", read_length = "integer", n = "integer"),
+      start_dist = c(rl = "integer", distance_from_start = if (is.double(info.df$cds_start)) "numeric" else "integer", n = "integer"),
+      end_dist = c(rl = "integer", distance_from_end = if (is.double(info.df$cds_end)) "numeric" else "integer", n = "integer"),
+      length = c(rl = "integer", number_of_reads = "integer"),
+      region = c(region = "character", region_counts = "integer"))
+    as_tibble(setDF(fread(file.path(scratch, paste0(name, ".tsv")),
+                          colClasses = classes, na.strings = "")))
+  }
+  list(frame = read_table("frame"), start_dist = read_table("start_dist"),
+       end_dist = read_table("end_dist"), length = read_table("length"),
+       region = read_table("region"))
 }
-                  
 
 # Get sample name
 # actual_name <- str_remove(basename(opt$bam), "transcriptome.dedup.sorted.bam")
@@ -144,6 +154,7 @@ p3 <- ggplot(riboseq_info$end_dist %>% filter(rl > (as.numeric(min_length) - 8) 
     xlab("Distance of start of read from stop codon (nt)") +
     ggtitle("Reads near stop codon") 
 
+riboseq_info$end_dist <- NULL
 
 # =========
 # Length analysis
@@ -170,9 +181,7 @@ fq_length_plot <- ggplot(original_fq, aes(x = length, y = input_reads)) +
   ggtitle("Input read length distribution")  
 
 # Get number of useful reads for each length
-useful_length.df <- riboseq_info$bam %>%
-  group_by(rl) %>%
-  summarise(number_of_reads = n())
+useful_length.df <- riboseq_info$length
 
 useful_length_plot <- ggplot(useful_length.df, aes(x = rl, y = number_of_reads)) +
   geom_bar(stat="identity", fill = "#746AB0") +
@@ -195,10 +204,9 @@ fq_length_mqc.df <- original_fq %>%
 fwrite(fq_length_mqc.df, paste0(actual_name, "_fq_length_mqc.tsv"), sep = "\t", row.names = FALSE)
 
 # Read length distribution of useful reads
-useful_length_mqc.df <- riboseq_info$bam %>%
+useful_length_mqc.df <- useful_length.df %>%
   mutate(sample = actual_name) %>%
-  group_by(sample, rl) %>%
-  summarise(number_of_reads = n()) %>%
+  dplyr::select(sample, rl, number_of_reads) %>%
   dplyr::rename(length = rl) %>%
   mutate(length = paste0(length, "nt")) %>%
   pivot_wider(names_from = length, values_from = number_of_reads)
@@ -208,14 +216,10 @@ fwrite(useful_length_mqc.df, paste0(actual_name, "_useful_length_mqc.tsv"), sep 
 
 # Regional distribution of useful reads
 # Assign CDS or UTR based on relative position of the starts of useful reads to CDS start and ends
-region_counts.df <- riboseq_info$bam %>%
-  dplyr::select(qname, pos, rl, cds_start, cds_end) %>%
-  mutate(region = case_when(pos < cds_start ~ "5UTR",
-                            pos > cds_end ~ "3UTR",
-                            TRUE ~ "CDS"),
-         sample = actual_name) %>%
-  group_by(sample, region) %>%
-  summarise(region_counts = n())
+region_counts.df <- riboseq_info$region %>%
+  mutate(sample = actual_name) %>%
+  dplyr::select(sample, region, region_counts) %>%
+  group_by(sample)
 
 # Now reformat for multiqc
 region_counts_mqc.df <- region_counts.df %>%
@@ -237,6 +241,7 @@ start_dist_mqc.df <- riboseq_info$start_dist %>%
   pivot_wider(names_from = distance_from_start, values_from = number_of_reads)
 
 fwrite(start_dist_mqc.df, paste0(actual_name, "_start_dist_mqc.tsv"), sep = "\t", row.names = FALSE)
+riboseq_info$start_dist <- NULL
 
 # Frames for MultiQC, summarised for the expected length range
 expected_frame.df <- riboseq_info$frame %>%
@@ -410,13 +415,17 @@ if(!is.na(opt$after_dedup)) {
 # =========
 
 # Useful reads are defined as reads mapping to protein coding/number of preprocessed reads
-useful_read_perc <- 100*nrow(riboseq_info$bam) / sum(original_fq$input_reads)
+useful_read_n <- sum(useful_length.df$number_of_reads)
+useful_read_perc <- 100*useful_read_n / sum(original_fq$input_reads)
 useful_df <- data.frame(x = "", y = useful_read_perc,
-                        useful_read_n = nrow(riboseq_info$bam))
+                        useful_read_n = useful_read_n)
 
 # Proprtion of uniquely mapped reads to reppresentative pcoding transcripts ie useful reads that are of expected read length
-tx_map_expected_length_perc <- 100*nrow(riboseq_info$bam %>% filter(rl >= min_length & rl <= max_length)) / nrow(riboseq_info$bam)
-tx_map_expected_length_count <- nrow(riboseq_info$bam %>% filter(rl >= min_length & rl <= max_length))
+tx_map_expected_length_count <- useful_length.df %>%
+  filter(rl >= min_length & rl <= max_length) %>%
+  summarise(n = sum(number_of_reads)) %>%
+  pull(n)
+tx_map_expected_length_perc <- 100*tx_map_expected_length_count / useful_read_n
 
 summary_df <- useful_df %>%
   mutate(name = actual_name,
