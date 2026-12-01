@@ -174,11 +174,24 @@ Where a default value is missing, the user must provide an appropriate value. Al
 The pipeline supports UMI-based deduplication. If UMIs were used, you must explicitly specify so by providing the appropriate arguments.
 
 - `--with_umi` enables UMI-based read deduplication. Use if you used UMIs in your protocol. By default, not enabled.
-- `--skip_umi_extract` skips UMI extraction from the read in case UMIs have been moved to the headers in advance or if UMIs were not used
+- `--skip_umi_extract` skips UMI-tools extraction when UMIs have already been moved to the headers, when using the Cutadapt UMI length options below, or when UMIs were not used
 - `--umi_extract_method` specify method to extract the UMI barcode (options: `string` (default) or `regex`)
 - `--umi_pattern` specifies the UMI barcode pattern,  e.g. 'NNNNN' indicates that the first 5 nucleotides of the read are from the UMI.
 - `--cutadapt_first` trims adapters and low quality bases before UMI extraction, instead of after. By default, not enabled. Use for UMIs at the 3' end of the read, or split between both ends (see below).
 - `--umi_separator` specifies the UMI barcode separator (default: `_`; use `rbc:` if Ultraplex was used for demultiplexing)
+- `--cutadapt_umi_5p` and `--cutadapt_umi_3p` extract fixed-length UMIs from the 5' and 3' ends of adapter-trimmed reads using multithreaded Cutadapt (non-negative integers, both default to `0`).
+
+For example, extract a 4 nt UMI from each end with:
+
+```sh
+--with_umi --skip_umi_extract --cutadapt_umi_5p 4 --cutadapt_umi_3p 4 --umi_separator _
+```
+
+With either Cutadapt UMI length positive, adapters are removed first, the UMIs are cut and concatenated in 5'-then-3' order into the read ID (`@readID_ACGTTTAA`), quality trimming follows, then `--cut_end` removes any additional non-UMI bases and the usual minimum-length filter is applied. Quality trimming is delayed so that low-quality UMI bases cannot shift the barcode boundaries. Results for low-quality UMI or insert ends can therefore differ from the existing adapter-first UMI-tools route, which trims quality before extraction. Reads shorter than the combined UMI length after adapter trimming are discarded. The `trimmed_fastq` channel used by Ribocutter already has the UMIs removed, before `cut_end` and length filtering. Header comments are retained; `--umi_separator` supports letters, digits, `_`, `.`, `:`, and `-`. UMI-based deduplication uses the same existing downstream process and separator.
+
+This mode requires `--with_umi`, `--skip_umi_extract`, and trimming enabled. It handles fixed-length end UMIs; use UMI-tools for variable-length or internal barcode patterns. `--cutadapt_first` is unnecessary for this mode. With both lengths `0`, the existing UMI-tools and trimming paths are unchanged. For a 3' UMI, the last bases of a read without a detected adapter may be insert sequence instead of the UMI; use a known 3' adapter and `--discard_untrimmed` when that boundary is uncertain. With multiple adapters, Cutadapt's discard rule requires any adapter match, not specifically the 3' adapter. The intermediate adapter-only FASTQ remains internal; the saved public FASTQs keep their existing names and stages, with an additional `*.cutadapt_umi.log` reporting extraction and quality trimming.
+
+See the [integration tests](tests/cutadapt_umi/README.md) and [measured comparison with UMI-tools](tests/cutadapt_umi/BENCHMARK.md) for validation and benchmark details.
 
 **UMIs at the 3' end of the read:** by default UMIs are extracted from the raw reads, where a 3' UMI is followed by the 3' adapter. The pattern then has to match the adapter itself (e.g. `(?P<umi_1>.{4})(?P<discard_1>TGGAATTCTC.*)$`), and reads with a sequencing error in the adapter, or with only a few bases of it, do not match and are discarded. With `--cutadapt_first`, `cutadapt` removes the adapter first, tolerating errors and partial adapters, and the pattern is anchored to the end of the trimmed read instead (e.g. `--umi_extract_method regex --umi_pattern '^(?P<umi_1>.{4}).*?(?P<umi_2>.{4})$'` for 4 nt UMIs at both ends). Bases are still cut from read ends (`--cut_end`) and reads filtered on length after UMI extraction, as in the default order. In a read where no adapter was found, the last bases of the read are taken as the 3' UMI, although they may not be the UMI: add `--discard_untrimmed` to discard such reads.
 

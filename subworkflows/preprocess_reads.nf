@@ -21,10 +21,36 @@ workflow PREPROCESS_READS {
     main:
     ch_versions = Channel.empty()
 
+    // Non-zero lengths select fixed-length UMI extraction in Cutadapt. Keep the
+    // existing UMI-tools routes unchanged when both options are zero/unset.
+    def cutadapt_umi_lengths
+    try {
+        cutadapt_umi_lengths = ['cutadapt_umi_5p', 'cutadapt_umi_3p'].collect { name ->
+            def value = params.containsKey(name) ? params[name] : 0
+            new BigDecimal(value.toString()).intValueExact()
+        }
+    } catch (Exception e) {
+        error "--cutadapt_umi_5p and --cutadapt_umi_3p must be non-negative integers."
+    }
+    if (cutadapt_umi_lengths.any { it < 0 }) {
+        error "--cutadapt_umi_5p and --cutadapt_umi_3p must be non-negative integers."
+    }
+    def cutadapt_umi = cutadapt_umi_lengths.any { it > 0 }
+    if (cutadapt_umi && (!params.with_umi || !params.skip_umi_extract || params.skip_trimming)) {
+        error "Cutadapt UMI extraction requires --with_umi --skip_umi_extract and trimming enabled (no --skip_trimming)."
+    }
+    if (cutadapt_umi && !(params['umi_separator']?.toString() ==~ /[A-Za-z0-9_.:-]+/)) {
+        error "Cutadapt UMI extraction requires a non-empty --umi_separator containing only letters, digits, '_', '.', ':', or '-'."
+    }
+
     // --cutadapt_first only changes the order of UMI extraction and adapter trimming, so both must be enabled
     cutadapt_first = params.cutadapt_first && params.with_umi && !params.skip_umi_extract && !params.skip_trimming
     if (params.cutadapt_first && !cutadapt_first) {
-        log.warn "--cutadapt_first has no effect unless both UMI extraction and trimming are enabled."
+        if (cutadapt_umi) {
+            log.warn "Cutadapt UMI extraction already trims adapters first; --cutadapt_first only changes the UMI-tools extraction order."
+        } else {
+            log.warn "--cutadapt_first has no effect unless both UMI extraction and trimming are enabled."
+        }
     }
 
     // Without an adapter to look for, cutadapt would discard every read
