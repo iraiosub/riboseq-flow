@@ -182,7 +182,7 @@ The pipeline supports UMI-based deduplication. If UMIs were used, you must expli
 - `--umi_separator` specifies the UMI barcode separator (default: `_`; use `rbc:` if Ultraplex was used for demultiplexing)
 - `--cutadapt_umi_5p` and `--cutadapt_umi_3p` extract fixed-length UMIs from the 5' and 3' ends of adapter-trimmed reads using multithreaded Cutadapt (non-negative integers, both default to `0`).
 
-UMICollapse uses its default directional algorithm and the memory-saving `--two-pass` mode, as in nf-core/rnaseq, with the existing `--umi_separator`. Both tools produce the same sorted BAMs, indexes and BEDs for downstream analysis. UMICollapse's native `*_UMICollapse.log` files are saved alongside `*.dedup.log` files containing the native output plus read counts in the format used by the read-fate report.
+UMICollapse uses its default directional algorithm and the memory-saving `--two-pass` mode, with the existing `--umi_separator`.
 
 For example, extract a 4 nt UMI from each end with:
 

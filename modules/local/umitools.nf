@@ -74,7 +74,7 @@ process UMITOOLS_DEDUPLICATE {
     samtools sort -@ ${task.cpus} ${sample_id}.${suffix}.dedup.unsorted.bam > ${sample_id}.${suffix}.dedup.sorted.bam
     samtools index ${sample_id}.${suffix}.dedup.sorted.bam
 
-    bedtools bamtobed -i ${sample_id}.${suffix}.dedup.sorted.bam | bedtools sort > ${sample_id}.${suffix}.dedup.bed
+    bedtools bamtobed -i ${sample_id}.${suffix}.dedup.sorted.bam > ${sample_id}.${suffix}.dedup.bed
     gzip ${sample_id}.${suffix}.dedup.bed
 
     cat <<-END_VERSIONS > versions.yml

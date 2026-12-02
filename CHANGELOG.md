@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `--cutadapt_first` to trim adapters before UMI extraction, for UMIs at the 3' end of the read or split between both ends. The default order is unchanged.
 - `--discard_untrimmed` to discard reads in which no adapter was found.
 
+### Changed
+- Removed redundant BED sorting from genome and transcriptome deduplication exports for both UMI-tools and UMICollapse. BED records retain coordinate order within each reference; reference order now follows the BAM header instead of alphabetical order.
+
 ---
 ## [v1.4.0] - 2026-11-25
 ### Added

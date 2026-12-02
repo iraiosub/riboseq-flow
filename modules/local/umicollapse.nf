@@ -28,7 +28,7 @@ process UMICOLLAPSE_SORT {
     """
     samtools sort -@ ${task.cpus} $bam > ${prefix}.sorted.bam
     samtools index ${prefix}.sorted.bam
-    bedtools bamtobed -i ${prefix}.sorted.bam | bedtools sort | gzip > ${prefix}.bed.gz
+    bedtools bamtobed -i ${prefix}.sorted.bam | gzip > ${prefix}.bed.gz
 
     # Retain the native log and add the counters expected by plot_sankey.R.
     cat $umicollapse_log > ${prefix}.log
