@@ -44,7 +44,7 @@ riboseq-flow is a Nextflow DSL2 pipeline for the analysis and quality control of
 3. Read QC ([`FastQC`](https://www.bioinformatics.babraham.ac.uk/projects/fastqc/))
 4. Pre-mapping to remove reads mapping to contaminants ([`Bowtie2`](https://bowtie-bio.sourceforge.net/bowtie2/index.shtml), [`SAMtools`](https://sourceforge.net/projects/samtools/files/samtools/)) (Optional)
 5. Mapping to the genome and transcriptome ([`STAR`](https://github.com/alexdobin/STAR))
-6. UMI-based deduplication ([`UMI-tools`](https://umi-tools.readthedocs.io/en/latest/),[`SAMtools`](https://sourceforge.net/projects/samtools/files/samtools/), [`BEDTools`](https://github.com/arq5x/bedtools2/)) (Optional)
+6. UMI-based deduplication ([`UMI-tools`](https://umi-tools.readthedocs.io/en/latest/) or [`UMICollapse`](https://github.com/Daniel-Liu-c0deb0t/UMICollapse), [`SAMtools`](https://sourceforge.net/projects/samtools/files/samtools/), [`BEDTools`](https://github.com/arq5x/bedtools2/)) (Optional)
 7. Extensive QC specialised for ribo-seq ([`mapping_length_analysis`](https://pypi.org/project/mapping-length-analysis/),[`R`](https://www.r-project.org/)) (Optional)
 8. Gene-level read quantification ([`FeatureCounts`](https://subread.sourceforge.net/))
 9. P-site identification, CDS occupancy and P-site diagnostics ([`riboWaltz`](https://github.com/LabTranslationalArchitectomics/riboWaltz/)) (Optional)
@@ -174,6 +174,7 @@ Where a default value is missing, the user must provide an appropriate value. Al
 The pipeline supports UMI-based deduplication. If UMIs were used, you must explicitly specify so by providing the appropriate arguments.
 
 - `--with_umi` enables UMI-based read deduplication. Use if you used UMIs in your protocol. By default, not enabled.
+- `--umi_dedup_tool` selects `umitools` (default) or `umicollapse` for deduplication of both genome and transcriptome alignments. For UMICollapse, use `--with_umi --umi_dedup_tool umicollapse`. UMI extraction still uses the existing UMI-tools or Cutadapt options.
 - `--skip_umi_extract` skips UMI-tools extraction when UMIs have already been moved to the headers, when using the Cutadapt UMI length options below, or when UMIs were not used
 - `--umi_extract_method` specify method to extract the UMI barcode (options: `string` (default) or `regex`)
 - `--umi_pattern` specifies the UMI barcode pattern,  e.g. 'NNNNN' indicates that the first 5 nucleotides of the read are from the UMI.
@@ -181,13 +182,15 @@ The pipeline supports UMI-based deduplication. If UMIs were used, you must expli
 - `--umi_separator` specifies the UMI barcode separator (default: `_`; use `rbc:` if Ultraplex was used for demultiplexing)
 - `--cutadapt_umi_5p` and `--cutadapt_umi_3p` extract fixed-length UMIs from the 5' and 3' ends of adapter-trimmed reads using multithreaded Cutadapt (non-negative integers, both default to `0`).
 
+UMICollapse uses its default directional algorithm and the memory-saving `--two-pass` mode, as in nf-core/rnaseq, with the existing `--umi_separator`. Both tools produce the same sorted BAMs, indexes and BEDs for downstream analysis. UMICollapse's native `*_UMICollapse.log` files are saved alongside `*.dedup.log` files containing the native output plus read counts in the format used by the read-fate report.
+
 For example, extract a 4 nt UMI from each end with:
 
 ```sh
 --with_umi --skip_umi_extract --cutadapt_umi_5p 4 --cutadapt_umi_3p 4 --umi_separator _
 ```
 
-With either Cutadapt UMI length positive, adapters are removed first, the UMIs are cut and concatenated in 5'-then-3' order into the read ID (`@readID_ACGTTTAA`), quality trimming follows, then `--cut_end` removes any additional non-UMI bases and the usual minimum-length filter is applied. Quality trimming is delayed so that low-quality UMI bases cannot shift the barcode boundaries. UMI-tools with `--cutadapt_first` uses the same order of operations. Reads shorter than the combined UMI length after adapter trimming are discarded. The `trimmed_fastq` channel used by Ribocutter already has the UMIs removed, before `cut_end` and length filtering. Header comments are retained; `--umi_separator` supports letters, digits, `_`, `.`, `:`, and `-`. UMI-based deduplication uses the same existing downstream process and separator.
+With either Cutadapt UMI length positive, adapters are removed first, the UMIs are cut and concatenated in 5'-then-3' order into the read ID (`@readID_ACGTTTAA`), quality trimming follows, then `--cut_end` removes any additional non-UMI bases and the usual minimum-length filter is applied. Quality trimming is delayed so that low-quality UMI bases cannot shift the barcode boundaries. UMI-tools with `--cutadapt_first` uses the same order of operations. Reads shorter than the combined UMI length after adapter trimming are discarded. The `trimmed_fastq` channel used by Ribocutter already has the UMIs removed, before `cut_end` and length filtering. Header comments are retained; `--umi_separator` supports letters, digits, `_`, `.`, `:`, and `-`. UMI-based deduplication uses the selected tool and the same separator.
 
 This mode requires `--with_umi`, `--skip_umi_extract`, and trimming enabled. It handles fixed-length end UMIs; use UMI-tools for variable-length or internal barcode patterns. `--cutadapt_first` is unnecessary for this mode. With both lengths `0`, Cutadapt UMI extraction is disabled and the default UMI-tools order is unchanged. For a 3' UMI, the last bases of a read without a detected adapter may be insert sequence instead of the UMI; use a known 3' adapter and `--discard_untrimmed` when that boundary is uncertain. With multiple adapters, Cutadapt's discard rule requires any adapter match, not specifically the 3' adapter. The intermediate adapter-only FASTQ remains internal; the saved public FASTQs keep their existing names and stages, with an additional `*.cutadapt_umi.log` reporting extraction and quality trimming.
 

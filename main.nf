@@ -8,6 +8,10 @@ PREPARE INPUTS
 */
 
 // Check mandatory parameters
+if (!(params.umi_dedup_tool in ['umitools', 'umicollapse'])) {
+    error("--umi_dedup_tool must be 'umitools' or 'umicollapse'")
+}
+
 if (!(params.psite_transcripts in ['representative', 'all_cds'])) {
     error("--psite_transcripts must be 'representative' or 'all_cds'")
 }
