@@ -8,9 +8,6 @@ on:
 jobs:
   test-riboseq-flow:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        umi_dedup_tool: [umitools, umicollapse]
     steps:
       - uses: actions/checkout@v3
       - name: Install Nextflow 25.10.0
@@ -20,7 +17,22 @@ jobs:
           wget -qO- get.nextflow.io | bash
           mv nextflow /usr/local/bin/
           nextflow -version
-      - run: nextflow run ${GITHUB_WORKSPACE}/main.nf -profile github,docker --umi_dedup_tool ${{ matrix.umi_dedup_tool }}
+      - run: nextflow run ${GITHUB_WORKSPACE}/main.nf -profile github,docker
+  test-riboseq-flow-umicollapse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Install Nextflow 25.10.0
+        env:
+          NXF_VER: "25.10.0"
+        run: |
+          wget -qO- get.nextflow.io | bash
+          mv nextflow /usr/local/bin/
+          nextflow -version
+      - name: Run pipeline with UMICollapse on the existing CI data
+        run: >-
+          nextflow run ${GITHUB_WORKSPACE}/main.nf -profile github,docker
+          --with_umi --umi_dedup_tool umicollapse
   test-riboseq-flow-cutadapt-umi:
     runs-on: ubuntu-latest
     steps:
