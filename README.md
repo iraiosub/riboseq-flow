@@ -333,12 +333,12 @@ The pipeline outputs results in a number of folders:
     - `pca` contains PCA plots and rlog-normalised count tables. Only produced if 3 samples or more are analysed.
     - `rust_analysis` contains a local reimplementation of sequence-bias QC inspired by [RUST (O'Connor et al., 2016)](https://doi.org/10.1038/ncomms12915), using read-count-weighted codon frequencies. Each `<sample>.rust_analysis.pdf` has a corresponding `<sample>.rust_analysis.tsv` with `sample`, `length` (nt), `offset_nt`, `offset_codon` and `kld`; `<sample>.rust_lengths.tsv` records the CDS P-site observations used after subsampling and dominant-frame selection.
 - `featurecounts` contains gene-level quantification of the UMI deduplicated alignments to the genome
-- `psites` contains transcript-coordinate P-site results in both execution modes. Combined tables and `<sample_id>.psite.tsv.gz` are stored here. With `--psite_per_sample`, individual tables and diagnostic folders are under `<sample_id>/`, with sample-prefixed filenames; otherwise diagnostic folders are directly under `psites`:
+- `psites` contains transcript-coordinate P-site results in both execution modes. Combined tables and `<sample_id>.psite.tsv.gz` are stored here. With `--psite_per_sample`, individual tables and diagnostic folders are under `<sample_id>/`, with sample-prefixed filenames in both task outputs and published results; otherwise diagnostic folders are directly under `psites`:
     - `psite_offset.tsv.gz` P-site offsets by sample and read length
     - `<sample_id>.psite.tsv.gz` per-read P-site information
     - `cds_coverage_psite.tsv.gz` and `cds_*nt_coverage_psite.tsv.gz` in-frame P-site counts over the full CDS and the window defined by `--exclude_start` and `--exclude_end`, for transcripts selected by `--psite_transcripts`
     - `codon_coverage_psite.tsv.gz` and `codon_coverage_rpf.tsv.gz` P-site and read counts per triplet across CDS and UTRs
-    - `ribowaltz_qc/` and `offset_plot/` diagnostic plots and offset assignment plots (the latter for `--psite_method ribowaltz`)
+    - `ribowaltz_qc/` and `offset_plot/` diagnostic plots and offset assignment plots (the latter for `--psite_method ribowaltz`). Offset plot filenames always include the sample and read length, e.g. `<sample_id>.27.pdf`. In the default mode these are under `offset_plot/<sample_id>/`; with `--psite_per_sample`, under `<sample_id>/offset_plot/`.
 - `coverage_tracks` contains track files in BED and bigWig or bedGraph format
     - `psite` contains optional `<sample>.psites.forward/reverse.bigWig` or `.bedgraph` tracks and `<sample>.psites.mapping_stats.tsv` with read counts and excluded assignments (enabled by `--genomic_psite_coverage` or its alias `--genomic_codon_coverage`, in either execution mode).
     - `*.bigwig` UMI deduplicated genome coverage tracks in bigWig format

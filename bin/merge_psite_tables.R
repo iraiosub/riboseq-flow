@@ -14,8 +14,13 @@ if (length(files) == 0) {
   stop("No samples have reads passing filters for P-site identification.")
 }
 
-for (filename in unique(basename(files))) {
-  input_files <- files[basename(files) == filename]
+# Per-sample tasks emit sample-prefixed filenames; combined tables keep their names.
+table_names <- sub(paste0("^.*\\.(psite_offset|codon_coverage_rpf|codon_coverage_psite|",
+                          "cds_coverage_psite|cds_plus[0-9]+nt_minus[0-9]+nt_coverage_psite)\\.tsv\\.gz$"),
+                   "\\1.tsv.gz", basename(files))
+
+for (filename in unique(table_names)) {
+  input_files <- files[table_names == filename]
 
   if (filename == "psite_offset.tsv.gz") {
     combined.df <- rbindlist(lapply(input_files, read_table, colClasses = c(sample = "character")), use.names = TRUE)

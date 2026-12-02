@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - Removed redundant BED sorting from genome and transcriptome deduplication exports for both UMI-tools and UMICollapse. BED records retain coordinate order within each reference; reference order now follows the BAM header instead of alphabetical order.
 
+### Fixed
+- Sample prefixes on P-site filenames in task outputs as well as published results with `--psite_per_sample`, including runtime diagnostics, offset/coverage tables and plots. Offset plots include sample prefixes in both execution modes (e.g. `<sample_id>.27.pdf`).
+
 ---
 ## [v1.4.0] - 2026-11-25
 ### Added
