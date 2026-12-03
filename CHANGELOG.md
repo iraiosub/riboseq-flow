@@ -7,20 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 ## [Unreleased]
+
 ### Added
-- `--psite_implementation r|python`, keeping R as the default. The optional faster Python reimplementation of riboWaltz 1.2.0 uses the existing pinned QC image and task-limited workers, with the original riboWaltz plots and offset checks in a separate R task. Speedup depends on the dataset. Both paths share plotting functions and retain the existing tables, filenames and downstream inputs.
-- `--umi_dedup_tool umicollapse` to deduplicate genome and transcriptome alignments with the nf-core UMICollapse module, keeping UMI-tools as the default and retaining the existing UMI parameters and downstream outputs.
-- `--cutadapt_first` to trim adapters before UMI extraction, for UMIs at the 3' end of the read or split between both ends. The default order is unchanged.
-- `--discard_untrimmed` to discard reads in which no adapter was found.
+
+- `--psite_implementation r|python` to select the established R backend (default) or a faster Python reimplementation of riboWaltz 1.2.0. Python uses the existing pinned QC image, limits workers to task CPUs and retains the scientific tables and downstream inputs. Speedup depends on the dataset.
+- Original riboWaltz diagnostic PDFs for the Python backend through a separate `PLOT_PSITE_QC` task, requesting one CPU and 6 GB by default. Compact plot inputs avoid rereading BAMs or full P-site tables; sample exclusion, offset values and length percentages are checked against riboWaltz. MultiQC and Flow expose the backend, diagnostics and software versions, including the ported algorithm version and separate R plotting dependencies.
+- `--umi_dedup_tool umitools|umicollapse` to select UMI-tools (default) or the nf-core UMICollapse module for genome and transcriptome deduplication, using the existing UMI extraction settings and downstream output formats.
+- `--cutadapt_first` to remove adapters before UMI-tools extraction, with quality trimming after extraction to preserve barcode boundaries. The default preprocessing order is unchanged.
+- `--cutadapt_umi_5p` and `--cutadapt_umi_3p` for fixed-length UMI extraction at either or both read ends using Cutadapt. Adapter removal precedes extraction, followed by quality trimming, end cutting and length filtering. This mode requires `--with_umi --skip_umi_extract`.
+- `--discard_untrimmed` to discard reads without a detected adapter.
+- `--bowtie2_index` and `--fai` to reuse a prebuilt contaminants Bowtie2 index and genome FASTA index instead of rebuilding them.
+- Flow schemas for genome preparation and ribo-seq analysis, including prepared-reference inputs, backend options and curated outputs. Existing transcript-info and transcript-FASTA inputs are exposed for reference reuse.
+- Per-sample `psite_filter_status.tsv` outputs and a MultiQC filtering summary recording retained read lengths and exclusion reasons for both P-site implementations.
+- Expanded regression tests for scientific-output parity, filtering outcomes, UMI processing and prepared-reference reuse, with CI coverage for the optional backends.
 
 ### Changed
-- The Python P-site backend now passes compact read-window and count tables to the original riboWaltz plotting functions. `PLOT_PSITE_QC` no longer stages BAMs or full P-site tables and uses `process_single` (one CPU, 6 GB by default), while retaining diagnostic PDFs and checking offset percentages as well as offset values.
-- Removed redundant BED sorting from genome and transcriptome deduplication exports for both UMI-tools and UMICollapse. BED records retain coordinate order within each reference; reference order now follows the BAM header instead of alphabetical order.
+
+- Reduced memory use in general ribo-seq QC through streamed BAM reading and disk-backed read selection and counting. The implementation uses the image's existing pysam dependency where supported, retains an R reader fallback, and preserves the reporting calculations and published output formats.
+- Limited native-library and data.table threads to one in R P-site identification and recorded runtime/thread diagnostics. General ribo-seq QC receives the allocated task CPU count.
+- Applied configured CPU, memory and time caps to process resource requests. Increased the `process_high` default memory request from 72 to 144 GB.
+- Changed the default process error strategy from retry/finish to `ignore` and reduced the default `maxRetries` from two to one. Process-specific overrides still apply.
+- Removed redundant BED sorting from deduplication exports. BED records retain coordinate order within each reference; reference order follows the BAM header instead of alphabetical order.
+- Qualified custom Docker Hub container images with `docker.io` for explicit registry resolution, including Singularity runs.
 
 ### Fixed
-- Retain the MultiQC P-site QC section when no samples pass filtering, with an explicit skipped message and per-sample exclusion reasons from both implementations. Export sample filtering outcomes even when no P-site tables are produced, while keeping the skipped analysis nonfatal.
-- Flow diagnostic PDF outputs for the Python P-site backend, explicit backend provenance in MultiQC P-site QC, and the ported algorithm version alongside Python dependencies in the Software Versions table. MultiQC now explicitly loads the configured YAML file.
-- Sample prefixes on P-site filenames in task outputs as well as published results with `--psite_per_sample`, including runtime diagnostics, offset/coverage tables and plots. Offset plots include sample prefixes in both execution modes (e.g. `<sample_id>.27.pdf`).
+
+- Kept the MultiQC P-site QC section when no samples pass filtering, displaying "P-site analysis skipped: no samples passed the filters." and each sample's exclusion reason. The outcome remains nonfatal, and per-sample table merging is skipped when no samples produce tables.
+- Loaded the specified MultiQC YAML file explicitly with `--config` and reported the installed MultiQC package version.
+- Applied sample prefixes to P-site task outputs and published results in per-sample mode, including runtime diagnostics, filtering status, offset/coverage tables and plots. Sample-prefixed tables merge into the existing combined filenames, and offset plots include sample IDs in both execution modes (e.g. `<sample_id>.27.pdf`).
+- Resolved Bowtie2 index prefixes inside staged directories for both `.bt2` and `.bt2l` indexes and published generated indexes as reusable directories.
 
 ---
 ## [v1.4.0] - 2026-11-25
