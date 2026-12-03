@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 ### Added
+- `--ribowaltz_implementation r|python`, keeping R as the default. The optional Python port uses the existing pinned QC image and task-limited workers, with the original riboWaltz plots and offset checks in a separate R task. Both paths share plotting functions and retain the existing tables, filenames and downstream inputs.
 - `--umi_dedup_tool umicollapse` to deduplicate genome and transcriptome alignments with the nf-core UMICollapse module, keeping UMI-tools as the default and retaining the existing UMI parameters and downstream outputs.
 - `--cutadapt_first` to trim adapters before UMI extraction, for UMIs at the 3' end of the read or split between both ends. The default order is unchanged.
 - `--discard_untrimmed` to discard reads in which no adapter was found.

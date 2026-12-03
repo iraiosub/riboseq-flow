@@ -16,6 +16,10 @@ if (!(params.psite_transcripts in ['representative', 'all_cds'])) {
     error("--psite_transcripts must be 'representative' or 'all_cds'")
 }
 
+if (!(params.ribowaltz_implementation in ['r', 'python'])) {
+    error("--ribowaltz_implementation must be 'r' or 'python'")
+}
+
 if (!params.input) {
     exit 1, 'Input samplesheet not specified!'
 } else {
@@ -97,6 +101,7 @@ include { RIBOSEQ_QC } from './modules/local/riboseq_qc.nf'
 include { SUMMARISE_RIBOSEQ_QC } from './modules/local/riboseq_qc.nf'
 include { TRACK_READS } from './modules/local/riboseq_qc.nf'
 include { IDENTIFY_PSITES } from './modules/local/ribowaltz.nf'
+include { PLOT_PSITE_QC } from './modules/local/ribowaltz.nf'
 include { MERGE_PSITE_TABLES } from './modules/local/ribowaltz.nf'
 include { SUMMARISE_PSITE_QC } from './modules/local/ribowaltz.nf'
 include { RUST_QC } from './modules/local/ribowaltz.nf'
@@ -376,6 +381,11 @@ workflow RIBOSEQ {
             PREPARE_RIBOSEQ_REFERENCE.out.psite_transcript_info.first()
         )
         ch_versions = ch_versions.mix(IDENTIFY_PSITES.out.versions)
+
+        if (params.ribowaltz_implementation == 'python') {
+            PLOT_PSITE_QC(ch_psite_bams.join(IDENTIFY_PSITES.out.qc_inputs))
+            ch_versions = ch_versions.mix(PLOT_PSITE_QC.out.versions)
+        }
 
         if (params.psite_per_sample) {
             MERGE_PSITE_TABLES(
