@@ -14,6 +14,7 @@ import pysam
 REPO = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 PDF_DATES = re.compile(rb'/(CreationDate|ModDate) \(D:[^)]*\)')
+BACKEND_METADATA = re.compile(r'<p><strong>Implementation:</strong>[^<]*</p>')
 
 
 def fixtures(root):
@@ -46,6 +47,8 @@ def fixtures(root):
                             read('{}-{}-{}-{}-{}'.format(tx, length, center, shift, i), tx, center + shift, length)
                 for i in range(30):
                     read('{}-{}-CDS-{}'.format(tx, length, i), tx, 81 + 3 * i, length)
+                for i, start in enumerate((225, 240, 255, 270, 285, 300)):
+                    read('{}-{}-stop-{}'.format(tx, length, i), tx, start, length)
             # Preserve pre-filter diagnostics, BAM indel rules and numeric QNAMEs.
             for i in range(20):
                 read('{}-outside-{}'.format(tx, i), tx, 81 + 3 * i, 22)
@@ -78,7 +81,10 @@ def artifacts(directory):
         elif path.suffix == '.pdf':
             result[name] = PDF_DATES.sub(rb'/\1 (D:TIMESTAMP)', path.read_bytes())
         elif path.name.endswith('_mqc.json'):
-            result[name] = json.loads(path.read_text())
+            section = json.loads(path.read_text())
+            if 'extra' in section:
+                section['extra'] = BACKEND_METADATA.sub('<p><strong>Implementation:</strong>BACKEND</p>', section['extra'])
+            result[name] = section
     return result
 
 
@@ -113,6 +119,19 @@ def run(root, inputs, case, implementation, args):
             assert runtime['implementation'] == 'python' and 1 <= runtime['workers'] <= 2
         text = (work / 'results/pipeline_info/software_versions.yml').read_text()
         assert 'PLOT_PSITE_QC:' in text and 'pandas:' in text and 'pysam:' in text
+        assert 'riboWaltz algorithm (Python port):' in text
+    section = json.loads(next((work / 'results/riboseq_qc/multiqc_tables').glob('psite_regions_mqc.json')).read_text())
+    expected_backend = 'Python port of riboWaltz 1.2.0' if implementation == 'python' else 'R riboWaltz package'
+    assert expected_backend in section['extra']
+    reports = list((work / 'results/multiqc').glob('*multiqc_report.html'))
+    assert len(reports) == 1, 'Expected one published MultiQC report'
+    report = reports[0].read_text()
+    assert 'riboWaltz: P-site QC' in report and expected_backend in report
+    for section_id in ('psite_regions', 'psite_frames', 'psite_start', 'psite_stop'):
+        assert section_id in report, 'Missing MultiQC section: ' + section_id
+    assert 'Software Versions' in report and 'IDENTIFY_PSITES' in report
+    if implementation == 'python':
+        assert 'PLOT_PSITE_QC' in report and 'riboWaltz algorithm (Python port)' in report
     print('PASS:', label, implementation, flush=True)
     return artifacts(work)
 

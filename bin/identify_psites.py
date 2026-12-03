@@ -375,7 +375,8 @@ def main():
     if not 10 <= period <= 100:
         sys.exit("PERIODICITY must be between 10 and 100")
     versions = {"python": platform.python_version(), "numpy": np.__version__,
-                "pandas": pd.__version__, "pysam": pysam.__version__}
+                "pandas": pd.__version__, "pysam": pysam.__version__,
+                "riboWaltz algorithm (Python port)": "1.2.0"}
     runtime = dict(versions, implementation="python", algorithm="riboWaltz 1.2.0",
                    workers=NPROC, transcript_scope=scope, method=method)
     with open("psite_runtime.txt", "w") as handle:

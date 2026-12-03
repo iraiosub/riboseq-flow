@@ -26,7 +26,7 @@ jobs:
           docker run --rm -v "$PWD:/workspace" -w /workspace --entrypoint python3
           docker.io/iraiosub/nf-riboseq-qc@sha256:719e18799ff01b3071cb2187fcae78efaafe53faa604ca4a0bf224663f0cefba
           -m unittest discover -s tests/psite_backend -p test_python.py
-      - name: Compare R and Python tables and original QC PDFs in containers
+      - name: Compare R and Python tables, QC PDFs and MultiQC reports in containers
         run: python tests/psite_backend/run_test.py --profile docker
   test-riboseq-flow:
     runs-on: ubuntu-latest

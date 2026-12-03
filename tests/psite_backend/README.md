@@ -21,7 +21,11 @@ cover both offset methods, both transcript selections, both execution modes and
 read-name retention. Every published scientific table and MultiQC JSON is
 compared between implementations. Every PDF must be byte-identical after
 normalising its creation/modification dates. Runtime and software metadata are
-checked separately because the implementations use different software.
+checked separately because the implementations use different software. The
+production MultiQC module is run for both implementations; all four P-site QC
+sections, the selected backend and the native software versions table must be
+present. Only the explicit backend description is normalised when comparing
+the scientific MultiQC sections.
 
 The standalone `psite_test.nf` also runs the production P-site stages on existing
 transcriptome BAMs, without remapping reads. Supply an input CSV with `sample,bam`

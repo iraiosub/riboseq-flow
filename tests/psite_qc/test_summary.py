@@ -105,6 +105,19 @@ class PsiteQCTest(unittest.TestCase):
         self.assertNotIn("transcripts with retained P-sites", section["extra"])
         self.assertIn("transcript assignments", section["parent_description"])
 
+    def test_implementation_is_visible_without_changing_scientific_data(self):
+        self.run_summary(self.a)
+        expected = {name: self.read_plot(name) for name in ("regions", "frames", "start", "stop")}
+        self.run_summary("--implementation", "python", self.a)
+        for name, original in expected.items():
+            with self.subTest(section=name):
+                actual = self.read_plot(name)
+                self.assertIn("<strong>Implementation:</strong> R riboWaltz package", original["extra"])
+                self.assertIn("Python port of riboWaltz 1.2.0", actual["extra"])
+                self.assertIn("original R diagnostic PDFs", actual["extra"])
+                self.assertEqual(actual["data"], original["data"])
+                self.assertEqual(actual["pconfig"], original["pconfig"])
+
 
 if __name__ == "__main__":
     unittest.main()

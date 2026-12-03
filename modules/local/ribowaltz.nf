@@ -229,7 +229,7 @@ process SUMMARISE_PSITE_QC {
 
     script:
         """
-        psite_multiqc.py --transcripts ${params.psite_transcripts} $psites
+        psite_multiqc.py --transcripts ${params.psite_transcripts} --implementation ${params.ribowaltz_implementation} $psites
         cat <<-END_VERSIONS > versions.yml
         "${task.process}":
             python: \$(python --version 2>&1 | sed 's/Python //')
