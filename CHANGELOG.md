@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Support for resequenced samples and multiple sequencing lanes by repeating the same `sample` name on separate samplesheet rows. Gzipped FASTQs are concatenated with the nf-core `cat/fastq` module before UMI extraction and trimming; samples with a single FASTQ are passed through directly.
+- Regression tests and CI coverage for FASTQ merging, single-FASTQ passthrough, input files with identical basenames, and one output per sample.
 - `--psite_implementation r|python` to select the established R backend (default) or a faster Python reimplementation of riboWaltz 1.2.0, retaining scientific table formats and downstream inputs. Speedup depends on the dataset.
 - Original riboWaltz diagnostic PDFs for the Python backend, with sample-exclusion and offset-agreement checks. MultiQC reports the backend and software versions.
 - `--umi_dedup_tool umitools|umicollapse` to select UMI-tools (default) or the nf-core UMICollapse module for genome and transcriptome deduplication, using the existing UMI extraction settings and downstream output formats.
@@ -30,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Kept optional read-tracking and mapping-length inputs unique per sample when multiple samplesheet rows refer to the same sample.
 - Kept the MultiQC P-site QC section when no samples pass filtering, displaying "P-site analysis skipped: no samples passed the filters." and each sample's exclusion reason. The outcome remains nonfatal, and per-sample table merging is skipped when no samples produce tables.
 - Loaded the specified MultiQC YAML file explicitly with `--config` and reported the installed MultiQC package version.
 - Applied sample prefixes to P-site task outputs and published results in per-sample mode, including runtime diagnostics, filtering status, offset/coverage tables and plots. Sample-prefixed tables merge into the existing combined filenames, and offset plots include sample IDs in both execution modes (e.g. `<sample_id>.27.pdf`).

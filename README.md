@@ -108,6 +108,15 @@ sample2,/path/to/file2.fastq.gz
 sample3,/path/to/file3.fastq.gz
 ```
 
+For resequenced samples or multiple sequencing lanes, repeat the same `sample` name on separate rows with each FASTQ path. The gzipped FASTQs are concatenated before UMI extraction and trimming, and processed as one sample. Samples with a single FASTQ are passed through directly.
+
+```
+sample,fastq
+sample1,/path/to/run1.fastq.gz
+sample1,/path/to/run2.fastq.gz
+sample2,/path/to/file2.fastq.gz
+```
+
 4. Run the pipeline. The typical command for running the pipeline is as follows (the minimum parameters have been specified):
 
 ```

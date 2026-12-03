@@ -13,6 +13,7 @@ ch_optional = Channel
             .fromPath( params.input )
             .splitCsv(header:true)
             .map { row -> [ row.sample, [] ] }
+            .unique()
 
 workflow MAPPING_LENGTH_ANALYSES {
 
