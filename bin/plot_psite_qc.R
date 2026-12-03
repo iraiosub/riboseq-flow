@@ -65,7 +65,7 @@ if (!setequal(names(filtered.ls), samples[passed == 1L, sample])) {
   stop("Python and riboWaltz QC disagree on the samples passing read filters")
 }
 if (!length(filtered.ls)) {
-  message("No sample has reads passing filters for P-site identification. Stopping analysis.")
+  message("P-site analysis skipped: no samples passed the filters.")
   quit(save = "no", status = 0)
 }
 

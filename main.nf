@@ -417,7 +417,10 @@ workflow RIBOSEQ {
     ch_rust_qc = Channel.empty()
     if (!params.skip_psite && !params.skip_qc) {
 
-        SUMMARISE_PSITE_QC(IDENTIFY_PSITES.out.psites.flatten().collect())
+        SUMMARISE_PSITE_QC(
+            IDENTIFY_PSITES.out.psites.flatten().collect().ifEmpty([]),
+            IDENTIFY_PSITES.out.filter_status.collect()
+        )
         ch_psite_qc = SUMMARISE_PSITE_QC.out.mqc
 
         RUST_QC(

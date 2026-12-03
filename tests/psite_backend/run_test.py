@@ -81,6 +81,9 @@ def artifacts(directory):
             result[name] = gzip.open(path, 'rb').read()
         elif path.suffix == '.pdf':
             result[name] = PDF_DATES.sub(rb'/\1 (D:TIMESTAMP)', path.read_bytes())
+        elif path.name.endswith('psite_filter_status.tsv'):
+            with path.open() as handle:
+                result[name] = list(csv.DictReader(handle, delimiter='\t'))
         elif path.name.endswith('_mqc.json'):
             section = json.loads(path.read_text())
             if 'extra' in section:
@@ -89,7 +92,7 @@ def artifacts(directory):
     return result
 
 
-def run(root, inputs, case, implementation, args):
+def run(root, inputs, case, implementation, args, expected_status=None):
     label, per_sample, method, scope, names = case
     work = root / (label + '-' + implementation)
     work.mkdir()
@@ -108,6 +111,19 @@ def run(root, inputs, case, implementation, args):
     if result.returncode:
         raise AssertionError((work / 'nextflow.log').read_text()[-9000:])
     assert not list((work / 'results').rglob('psite_qc_inputs')), 'Internal QC handoff was published'
+    statuses = {}
+    for path in (work / 'results/psites').rglob('*psite_filter_status.tsv'):
+        with path.open() as handle:
+            for row in csv.DictReader(handle, delimiter='\t'):
+                assert row['sample'] not in statuses, 'Duplicate sample filter status'
+                statuses[row['sample']] = row
+    assert statuses, 'Missing sample filtering outcomes'
+    if expected_status is None:
+        assert all(row['status'] == 'passed' for row in statuses.values()), statuses
+    else:
+        assert {s: (r['status'], r['reason']) for s, r in statuses.items()} == expected_status, statuses
+    passed = {s for s, r in statuses.items() if r['status'] == 'passed'}
+    assert len(list((work / 'results/psites').glob('*.psite.tsv.gz'))) == len(passed)
     if names:
         for path in (work / 'results/psites').glob('*.psite.tsv.gz'):
             with gzip.open(path, 'rt') as handle:
@@ -118,7 +134,7 @@ def run(root, inputs, case, implementation, args):
         with (work / 'trace.tsv').open() as handle:
             plot_tasks = [row for row in csv.DictReader(handle, delimiter='\t')
                           if row['process'].endswith(':PLOT_PSITE_QC')]
-        assert len(plot_tasks) == (2 if per_sample else 1), 'Missing Python QC tasks'
+        assert len(plot_tasks) == (len(statuses) if per_sample else 1), 'Missing Python QC tasks'
         compact_files = {'annotation.tsv.gz', 'settings.tsv', 'samples.tsv', 'lengths.tsv.gz',
                          'start_codon_reads.tsv.gz', 'read_end_window_reads.tsv.gz',
                          'psite_frames.tsv.gz', 'psite_regions.tsv.gz', 'psite_codons.tsv.gz',
@@ -127,22 +143,37 @@ def run(root, inputs, case, implementation, args):
             assert task['cpus'] == '1' and task['status'] == 'COMPLETED' and task['exit'] == '0', task
             task_dir = Path(task['workdir'])
             assert not list(task_dir.glob('*.bam')), 'QC task staged a BAM'
-            assert {p.name for p in (task_dir / 'psite_qc_inputs').iterdir()} == compact_files
+            qc_dir = task_dir / 'psite_qc_inputs'
+            with (qc_dir / 'samples.tsv').open() as handle:
+                has_passed = any(row['passed'] == '1' for row in csv.DictReader(handle, delimiter='\t'))
+            expected_files = compact_files if has_passed else compact_files - {
+                'psite_frames.tsv.gz', 'psite_regions.tsv.gz', 'psite_codons.tsv.gz',
+                'psite_metaprofile.tsv.gz', 'psite_offset.tsv.gz'}
+            assert {p.name for p in qc_dir.iterdir()} == expected_files
         for path in (work / 'results/psites').rglob('*psite_runtime.txt'):
             runtime = json.loads(path.read_text())
             assert runtime['implementation'] == 'python' and 1 <= runtime['workers'] <= 2
         text = (work / 'results/pipeline_info/software_versions.yml').read_text()
         assert 'PLOT_PSITE_QC:' in text and 'pandas:' in text and 'pysam:' in text
         assert 'riboWaltz algorithm (Python port):' in text
-    section = json.loads(next((work / 'results/riboseq_qc/multiqc_tables').glob('psite_regions_mqc.json')).read_text())
+    section = json.loads((work / 'results/riboseq_qc/multiqc_tables/psite_status_mqc.json').read_text())
     expected_backend = 'Python reimplementation of the riboWaltz 1.2.0 method' if implementation == 'python' else 'R riboWaltz package'
     assert expected_backend in section['extra']
     reports = list((work / 'results/multiqc').glob('*multiqc_report.html'))
     assert len(reports) == 1, 'Expected one published MultiQC report'
     report = reports[0].read_text()
     assert 'P-site QC' in report and expected_backend in report
-    for section_id in ('psite_regions', 'psite_frames', 'psite_start', 'psite_stop'):
-        assert section_id in report, 'Missing MultiQC section: ' + section_id
+    assert 'psite_status' in report
+    if passed:
+        for section_id in ('psite_regions', 'psite_frames', 'psite_start', 'psite_stop'):
+            assert section_id in report, 'Missing MultiQC section: ' + section_id
+    else:
+        assert 'P-site analysis skipped: no samples passed the filters.' in report
+        assert len(list((work / 'results/riboseq_qc/multiqc_tables').glob('psite_*_mqc.json'))) == 1
+    for sample, row in statuses.items():
+        assert sample in section['data']
+        if row['status'] == 'skipped':
+            assert row['reason'] in report
     assert 'Software Versions' in report and 'IDENTIFY_PSITES' in report
     if implementation == 'python':
         assert 'PLOT_PSITE_QC' in report and 'riboWaltz algorithm (Python port)' in report

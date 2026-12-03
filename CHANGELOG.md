@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Removed redundant BED sorting from genome and transcriptome deduplication exports for both UMI-tools and UMICollapse. BED records retain coordinate order within each reference; reference order now follows the BAM header instead of alphabetical order.
 
 ### Fixed
+- Retain the MultiQC P-site QC section when no samples pass filtering, with an explicit skipped message and per-sample exclusion reasons from both implementations. Export sample filtering outcomes even when no P-site tables are produced, while keeping the skipped analysis nonfatal.
 - Flow diagnostic PDF outputs for the Python P-site backend, explicit backend provenance in MultiQC P-site QC, and the ported algorithm version alongside Python dependencies in the Software Versions table. MultiQC now explicitly loads the configured YAML file.
 - Sample prefixes on P-site filenames in task outputs as well as published results with `--psite_per_sample`, including runtime diagnostics, offset/coverage tables and plots. Offset plots include sample prefixes in both execution modes (e.g. `<sample_id>.27.pdf`).
 

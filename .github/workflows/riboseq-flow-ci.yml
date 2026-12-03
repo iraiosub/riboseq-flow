@@ -28,6 +28,8 @@ jobs:
           -m unittest discover -s tests/psite_backend -p test_python.py
       - name: Compare R and Python tables, QC PDFs and MultiQC reports in containers
         run: python tests/psite_backend/run_test.py --profile docker
+      - name: Check mixed and all-filtered samples remain nonfatal and visible in MultiQC
+        run: python tests/psite_backend/run_filter_test.py --profile docker
   test-riboseq-flow:
     runs-on: ubuntu-latest
     steps:

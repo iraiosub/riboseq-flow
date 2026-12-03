@@ -5,6 +5,7 @@ Run from the repository root:
 ```bash
 python3 -m unittest discover -s tests/psite_backend -p test_python.py
 python3 tests/psite_backend/run_test.py --profile docker
+python3 tests/psite_backend/run_filter_test.py --profile docker
 ```
 
 The integration test uses the production Nextflow modules and their pinned
@@ -31,6 +32,14 @@ the scientific MultiQC sections.
 Nextflow traces must show one CPU for each Python-backend plotting task. Its work
 directory must contain the compact QC handoff with no staged BAM or full P-site
 table, and the handoff must remain unpublished.
+
+The filtering regression uses samples with no periodic read lengths and samples
+with periodic reads but none overlapping the start codon. Both implementations
+must exit successfully, publish each sample's filtering status, and retain the
+P-site QC section in the rendered MultiQC report. Mixed runs retain plots for
+passing samples and list excluded samples; all-filtered runs show the skipped
+message without inventing scientific plots. Both per-sample and combined modes
+are checked, including matching tables and PDFs where produced.
 
 The standalone `psite_test.nf` also runs the production P-site stages on existing
 transcriptome BAMs, without remapping reads. Supply an input CSV with `sample,bam`

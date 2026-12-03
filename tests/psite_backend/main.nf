@@ -24,7 +24,8 @@ workflow PSITE_BACKEND_TEST {
         MERGE_PSITE_TABLES(IDENTIFY_PSITES.out.psite_offset.mix(IDENTIFY_PSITES.out.coverage_tables).collect())
         versions = versions.mix(MERGE_PSITE_TABLES.out.versions)
     }
-    SUMMARISE_PSITE_QC(IDENTIFY_PSITES.out.psites.flatten().collect())
+    SUMMARISE_PSITE_QC(IDENTIFY_PSITES.out.psites.flatten().collect().ifEmpty([]),
+                       IDENTIFY_PSITES.out.filter_status.collect())
     MULTIQC(SUMMARISE_PSITE_QC.out.mqc.collect(),
             file(params.multiqc_config, checkIfExists: true),
             versions.mix(SUMMARISE_PSITE_QC.out.versions).collect())

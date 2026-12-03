@@ -39,6 +39,15 @@ class PsiteQCTest(unittest.TestCase):
         subprocess.run([sys.executable, str(SCRIPT)] + [str(path) for path in paths],
                        cwd=str(self.root), check=True)
 
+    def write_status(self, rows):
+        directory = self.root / "filter_status"
+        directory.mkdir(exist_ok=True)
+        with (directory / "psite_filter_status.tsv").open("w", newline="") as handle:
+            writer = csv.writer(handle, delimiter="\t")
+            writer.writerow(["sample", "status", "reason", "retained_lengths"])
+            writer.writerows(rows)
+        return directory
+
     def read_plot(self, name):
         return json.loads((self.root / ("psite_" + name + "_mqc.json")).read_text())
 
@@ -54,7 +63,7 @@ class PsiteQCTest(unittest.TestCase):
         self.assertNotIn("sample<B>& | CDS", frames)
         self.assertIn("<strong>sampleA</strong>: 27, 31 nt", regions["extra"])
         self.assertIn("<strong>sample&lt;B&gt;&amp;</strong>: 33 nt", regions["extra"])
-        self.assertEqual(regions["parent_name"], "riboWaltz: P-site QC")
+        self.assertEqual(regions["parent_name"], "P-site QC")
         self.assertIn("riboWaltz", regions["section_href"])
         self.assertEqual(regions["categories"], {"5' UTR": {}, "CDS": {}, "3' UTR": {}})
         self.assertEqual(self.read_plot("frames")["categories"],
@@ -85,13 +94,54 @@ class PsiteQCTest(unittest.TestCase):
         self.run_summary(self.b, self.a)
         self.assertEqual(first, {path.name: path.read_bytes() for path in self.root.glob("*_mqc.json")})
 
-    def test_no_p_sites_produces_no_sections(self):
+    def test_no_p_sites_keeps_status_section(self):
         empty = self.write_table("empty.psite.tsv.gz", "empty", [])
         self.run_summary(empty)
-        self.assertEqual(list(self.root.glob("*_mqc.json")), [])
+        self.assertEqual([p.name for p in self.root.glob("*_mqc.json")], ["psite_status_mqc.json"])
+        self.assertIn("P-site analysis skipped: no samples passed the filters.", self.read_plot("status")["data"])
 
-    def test_no_input_files_produces_no_sections(self):
+    def test_no_input_files_keeps_status_section(self):
         self.run_summary()
+        self.assertEqual([p.name for p in self.root.glob("*_mqc.json")], ["psite_status_mqc.json"])
+        self.assertEqual(self.read_plot("status")["parent_id"], "psite_qc")
+
+    def test_all_samples_excluded_are_reported_without_fake_plots(self):
+        directory = self.write_status([
+            ("sample<B>&", "skipped", "No read lengths passed the periodicity and length filters.", ""),
+            ("no-start", "skipped", "No reads overlapping the start codon after filtering.", "28,29"),
+            ("no-reads", "skipped", "No reads remained after import and transcript selection.", ""),
+        ])
+        self.run_summary("--filter-status-dir", directory)
+        section = self.read_plot("status")
+        self.assertEqual(section["plot_type"], "html")
+        self.assertIn("P-site analysis skipped: no samples passed the filters.", section["data"])
+        self.assertIn("sample&lt;B&gt;&amp;", section["data"])
+        self.assertNotIn("sample<B>&", section["data"])
+        self.assertIn("No read lengths passed", section["data"])
+        self.assertIn("No reads overlapping the start codon", section["data"])
+        self.assertIn("No reads remained after import", section["data"])
+        self.assertIn("28, 29", section["data"])
+        self.assertEqual(len(list(self.root.glob("*_mqc.json"))), 1)
+
+    def test_mixed_outcomes_keep_plots_and_excluded_sample_reason(self):
+        directory = self.write_status([
+            ("sampleA", "passed", "", "27,31"),
+            ("excluded", "skipped", "No read lengths passed the periodicity and length filters.", ""),
+        ])
+        self.run_summary("--filter-status-dir", directory, self.a)
+        section = self.read_plot("status")["data"]
+        self.assertIn("P-site analysis completed for 1 of 2 samples.", section)
+        self.assertIn("excluded", section)
+        self.assertIn("No read lengths passed", section)
+        self.assertNotIn("no samples passed the filters", section)
+        self.assertEqual(set(self.read_plot("regions")["data"]), {"sampleA"})
+
+    def test_missing_tables_are_not_reported_as_filter_rejections(self):
+        directory = self.write_status([("missing", "passed", "", "28")])
+        result = subprocess.run([sys.executable, str(SCRIPT), "--filter-status-dir", str(directory)],
+                                cwd=str(self.root), text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing P-site tables for samples passing filters: missing", result.stderr)
         self.assertEqual(list(self.root.glob("*_mqc.json")), [])
 
     def test_all_cds_mode_reports_scope_and_retained_lengths(self):
@@ -113,8 +163,8 @@ class PsiteQCTest(unittest.TestCase):
             with self.subTest(section=name):
                 actual = self.read_plot(name)
                 self.assertIn("<strong>Implementation:</strong> R riboWaltz package", original["extra"])
-                self.assertIn("Python port of riboWaltz 1.2.0", actual["extra"])
-                self.assertIn("original R diagnostic PDFs", actual["extra"])
+                self.assertIn("Python reimplementation of the riboWaltz 1.2.0 method", actual["extra"])
+                self.assertIn("R diagnostic PDFs", actual["extra"])
                 self.assertEqual(actual["data"], original["data"])
                 self.assertEqual(actual["pconfig"], original["pconfig"])
 

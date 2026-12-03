@@ -335,6 +335,26 @@ def link_qc_table(directory, filename):
         os.link(filename, target)
 
 
+def write_filter_status(samples, lenpass, kept):
+    """Record every input sample, including samples with no scientific outputs."""
+    with open("psite_filter_status.tsv", "w", newline="") as handle:
+        writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
+        writer.writerow(("sample", "status", "reason", "retained_lengths"))
+        for name, sample in samples.items():
+            lengths = sorted(set(lenpass[name]["L"].tolist())) if name in lenpass else []
+            reason = ""
+            if name not in kept:
+                if not len(sample["T"]):
+                    reason = "No reads remained after import and transcript selection."
+                elif not lengths:
+                    reason = "No read lengths passed the periodicity and length filters."
+                else:
+                    reason = "No reads overlapping the start codon after filtering."
+                print(f"P-site analysis skipped for {name}: {reason}")
+            writer.writerow((name, "passed" if name in kept else "skipped", reason,
+                             ",".join(map(str, lengths))))
+
+
 # ---------- riboWaltz psite() ----------
 def r_and(a, b):
     if a is False or b is False: return False
@@ -518,12 +538,13 @@ def main():
         if not ((S[m] <= cs[m]) & (E[m] >= cs[m])).any():
             print("No reads overlapping start codon. Removing sample from analysis."); continue
         kept[name] = dict(s, T=T[m], S=S[m], E=E[m], L=L[m], cs=cs[m], ce=ce[m], N=s["N"][m] if s["N"] is not None else None)
+    write_filter_status(samples, lenpass, kept)
     write_qc_reads(qc_dir, anno, tx_names, samples, lenpass, kept,
                    {"periodicity": period, "min_length": lmin, "max_length": lmax,
                     "method": method, "transcript_scope": scope, "per_sample": int(per_sample)})
     log("QC read inputs written" if qc_dir else "no PSITE_QC_DIR: QC plot inputs not written")
     if not kept:
-        print("No sample has reads passing filters for P-site identification. Stopping analysis.")
+        print("P-site analysis skipped: no samples passed the filters.")
         return
 
     # psite() and psite_info()

@@ -13,6 +13,7 @@ from pathlib import Path
 
 REGIONS = {"5utr": "5' UTR", "cds": "CDS", "3utr": "3' UTR"}
 WINDOWS = {"start": (-25, 40), "stop": (-40, 25)}
+SKIPPED = "P-site analysis skipped: no samples passed the filters."
 PARENT = {
     "parent_id": "psite_qc", "parent_name": "P-site QC",
     "section_href": "https://github.com/LabTranslationalArchitectomics/riboWaltz",
@@ -63,8 +64,51 @@ def write_plot(identifier, title, kind, data, description, parent, categories=No
     Path(identifier + "_mqc.json").write_text(json.dumps(content, indent=2) + "\n")
 
 
-def main(paths, transcripts="representative", implementation="r"):
+def read_filter_status(directory):
+    samples = {}
+    if directory is not None:
+        for path in sorted(Path(directory).rglob("*psite_filter_status.tsv")):
+            with path.open() as handle:
+                for row in csv.DictReader(handle, delimiter="\t"):
+                    if row["status"] not in ("passed", "skipped"):
+                        raise ValueError("Invalid P-site filter status for " + row["sample"])
+                    previous = samples.setdefault(row["sample"], row)
+                    if previous != row:
+                        raise ValueError("Conflicting P-site filter status for " + row["sample"])
+    return samples
+
+
+def write_status(samples, statuses, parent):
+    rows = []
+    for sample, status in sorted(statuses.items()):
+        passed = sample in samples
+        lengths = status["retained_lengths"].replace(",", ", ") or "None"
+        rows.append("<tr>" + "".join("<td>" + escape(value) + "</td>" for value in (
+            sample, "Completed" if passed else "Skipped",
+            "P-sites assigned." if passed else status["reason"], lengths)) + "</tr>")
+    summary = ("P-site analysis completed for {} of {} samples.".format(len(samples), len(statuses))
+               if samples else SKIPPED)
+    content = "<p><strong>" + summary + "</strong></p>"
+    if rows:
+        content += ("<table class='table table-condensed'><thead><tr><th>Sample</th>"
+                    "<th>P-site analysis</th><th>Details</th><th>Read lengths passing filters (nt)</th>"
+                    "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>")
+    section = dict(parent, id="psite_status", section_name="Sample filtering",
+                   plot_type="html", data=content)
+    Path("psite_status_mqc.json").write_text(json.dumps(section, indent=2) + "\n")
+
+
+def main(paths, transcripts="representative", implementation="r", filter_status_dir=None):
     samples = summarise(paths)
+    statuses = read_filter_status(filter_status_dir)
+    for sample, counts in samples.items():
+        if sample in statuses and statuses[sample]["status"] != "passed":
+            raise ValueError("P-site table exists for a sample marked as skipped: " + sample)
+        statuses.setdefault(sample, {"sample": sample, "status": "passed", "reason": "",
+                                     "retained_lengths": ",".join(map(str, sorted(counts["lengths"])))})
+    missing = [sample for sample, row in statuses.items() if row["status"] == "passed" and sample not in samples]
+    if missing:
+        raise ValueError("Missing P-site tables for samples passing filters: " + ", ".join(sorted(missing)))
     retained = "".join("<li><strong>{}</strong>: {} nt</li>".format(
         escape(sample), ", ".join(map(str, sorted(counts["lengths"]))))
         for sample, counts in samples.items())
@@ -73,9 +117,11 @@ def main(paths, transcripts="representative", implementation="r"):
                if implementation == "python" else "R riboWaltz package")
     parent = dict(PARENT, extra="<p><strong>Implementation:</strong> " + backend + ".</p>"
                                "<p><strong>Transcript selection:</strong> " + scope + ".</p>"
-                               "<p><strong>Retained read lengths</strong></p><ul>" + retained + "</ul>")
+                               + ("<p><strong>Retained read lengths</strong></p><ul>" + retained + "</ul>"
+                                  if retained else ""))
     if transcripts == "all_cds":
         parent["parent_description"] += " Counts represent transcript assignments; genomic tracks count each unambiguous read once."
+    write_status(samples, statuses, parent)
 
     regions = {sample: {label: counts["regions"][region] for region, label in REGIONS.items()}
                for sample, counts in samples.items() if sum(counts["regions"].values())}
@@ -116,6 +162,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--transcripts", choices=("representative", "all_cds"), default="representative")
     parser.add_argument("--implementation", choices=("r", "python"), default="r")
+    parser.add_argument("--filter-status-dir", help="Directory containing per-sample filtering status TSVs")
     parser.add_argument("paths", nargs="*")
     args = parser.parse_args()
-    main(args.paths, args.transcripts, args.implementation)
+    main(args.paths, args.transcripts, args.implementation, args.filter_status_dir)

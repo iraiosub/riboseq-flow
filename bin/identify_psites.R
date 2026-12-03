@@ -187,15 +187,32 @@ filtered.ls <- length_filter(data = filtered.ls,
 filtered.ls <- Filter(function(x) dim(x)[1] > 0, filtered.ls)
 
 # Plot length bins used for P-site assignment
+filtered_lengths <- lapply(filtered.ls, function(df) sort(unique(df$length)))
 lapply(names(filtered.ls), plot_length_bins, df_list = filtered.ls)
 
 # Filter out sample if no reads pass filtering, and stop analysis if no sample passes filering
 exclude.ls <- lapply(names(filtered.ls), exclude_samples, df_list = filtered.ls)
 filtered.ls <- filtered.ls[!names(filtered.ls) %in% exclude.ls]
 
+filter_status <- data.table::rbindlist(lapply(names(reads.ls), function(sample) {
+  retained <- filtered_lengths[[sample]]
+  passed <- sample %in% names(filtered.ls)
+  reason <- if (passed) "" else if (nrow(reads.ls[[sample]]) == 0) {
+    "No reads remained after import and transcript selection."
+  } else if (length(retained) == 0) {
+    "No read lengths passed the periodicity and length filters."
+  } else {
+    "No reads overlapping the start codon after filtering."
+  }
+  if (!passed) message("P-site analysis skipped for ", sample, ": ", reason)
+  data.table::data.table(sample = sample, status = if (passed) "passed" else "skipped",
+                         reason = reason, retained_lengths = paste(retained, collapse = ","))
+}))
+data.table::fwrite(filter_status, "psite_filter_status.tsv", sep = "\t")
+
 if (length(filtered.ls) == 0) {
 
-  message("No sample has reads passing filters for P-site identification. Stopping analysis.")
+  message("P-site analysis skipped: no samples passed the filters.")
   quit(save = "no", status = 0)
 }
 

@@ -392,6 +392,8 @@ report_section_order:
     order: 2
   rust_all_lengths:
     order: 3
+  psite_status:
+    order: 0
   psite_regions:
     order: 1
   psite_frames:

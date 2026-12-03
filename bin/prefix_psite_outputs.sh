@@ -15,7 +15,7 @@ done
 # These outputs describe the whole task, which has one sample in per-sample mode.
 if [[ $# -gt 0 ]]; then
     sample=$1
-    for output in psite_runtime.txt psite_offset.tsv.gz \
+    for output in psite_runtime.txt psite_filter_status.tsv psite_offset.tsv.gz \
         codon_coverage_rpf.tsv.gz codon_coverage_psite.tsv.gz \
         cds_coverage_psite.tsv.gz cds_*nt_coverage_psite.tsv.gz \
         ribowaltz_qc/{length_distribution,psite_region,frames,frames_stratified}.pdf; do

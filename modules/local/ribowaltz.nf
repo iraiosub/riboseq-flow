@@ -32,6 +32,7 @@ process IDENTIFY_PSITES {
 
     output:
     path("*psite_runtime.txt"), emit: runtime_info, optional: true
+    path("*psite_filter_status.tsv"), emit: filter_status
     path("*psite_offset.tsv.gz"), emit: psite_offset, optional: true
     path("offset_plot/**/*.pdf"), emit: offset_plot, optional: true
     path("*.psite.tsv.gz"), emit: psites, optional: true
@@ -222,6 +223,7 @@ process SUMMARISE_PSITE_QC {
 
     input:
     path(psites)
+    path(filter_status, stageAs: 'filter_status/??/*')
 
     output:
     path("psite_*_mqc.json"), emit: mqc, optional: true
@@ -229,7 +231,7 @@ process SUMMARISE_PSITE_QC {
 
     script:
         """
-        psite_multiqc.py --transcripts ${params.psite_transcripts} --implementation ${params.psite_implementation} $psites
+        psite_multiqc.py --transcripts ${params.psite_transcripts} --implementation ${params.psite_implementation} --filter-status-dir filter_status $psites
         cat <<-END_VERSIONS > versions.yml
         "${task.process}":
             python: \$(python --version 2>&1 | sed 's/Python //')
