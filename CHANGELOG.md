@@ -23,9 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Reduced memory use in general ribo-seq QC through streamed BAM reading and disk-backed read selection and counting. The implementation uses the image's existing pysam dependency where supported, retains an R reader fallback, and preserves the reporting calculations and published output formats.
-- Applied configured CPU, memory and time caps to process resource requests. Increased the `process_high` default memory request from 72 to 144 GB.
 - Removed redundant BED sorting from deduplication exports. BED records retain coordinate order within each reference; reference order follows the BAM header instead of alphabetical order.
-- Qualified custom Docker Hub container images with `docker.io` for explicit registry resolution, including Singularity runs.
 
 ### Fixed
 
