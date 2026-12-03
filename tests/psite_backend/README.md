@@ -39,7 +39,7 @@ columns and the matching genome FASTA, GTF and transcript-info table:
 ```bash
 nextflow run psite_test.nf -profile crick,singularity \
   --input psite_samples.csv --fasta genome.fa --gtf genes.gtf \
-  --transcript_info transcripts.tsv --ribowaltz_implementation python \
+  --transcript_info transcripts.tsv --psite_implementation python \
   --psite_per_sample --psite_transcripts all_cds \
   --expected_length 18:35 --periodicity_threshold 45 \
   --outdir results_python_psites

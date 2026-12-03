@@ -16,8 +16,8 @@ if (!(params.psite_transcripts in ['representative', 'all_cds'])) {
     error("--psite_transcripts must be 'representative' or 'all_cds'")
 }
 
-if (!(params.ribowaltz_implementation in ['r', 'python'])) {
-    error("--ribowaltz_implementation must be 'r' or 'python'")
+if (!(params.psite_implementation in ['r', 'python'])) {
+    error("--psite_implementation must be 'r' or 'python'")
 }
 
 if (!params.input) {
@@ -382,7 +382,7 @@ workflow RIBOSEQ {
         )
         ch_versions = ch_versions.mix(IDENTIFY_PSITES.out.versions)
 
-        if (params.ribowaltz_implementation == 'python') {
+        if (params.psite_implementation == 'python') {
             PLOT_PSITE_QC(IDENTIFY_PSITES.out.qc_inputs)
             ch_versions = ch_versions.mix(PLOT_PSITE_QC.out.versions)
         }

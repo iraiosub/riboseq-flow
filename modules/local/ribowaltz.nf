@@ -9,7 +9,7 @@ process IDENTIFY_PSITES {
     label 'process_high'
 
     // conda "bioconda::ribowaltz=1.2.0"
-    container "${ params.ribowaltz_implementation == 'python' ?
+    container "${ params.psite_implementation == 'python' ?
         'docker.io/iraiosub/nf-riboseq-qc@sha256:719e18799ff01b3071cb2187fcae78efaafe53faa604ca4a0bf224663f0cefba' :
         (workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/ribowaltz:1.2.0--r42hdfd78af_1' :
@@ -51,7 +51,7 @@ process IDENTIFY_PSITES {
     method = params.psite_method
     def genomic_coverage = params.genomic_psite_coverage || params.genomic_codon_coverage
     def sample_arg = params.psite_per_sample ? " '${sample_id.replace("'", "'\\''")}'" : ''
-    def python_impl = params.ribowaltz_implementation == 'python'
+    def python_impl = params.psite_implementation == 'python'
     def launcher = python_impl ? 'python3' : 'Rscript --vanilla'
     def script_name = python_impl ? 'identify_psites.py' : 'identify_psites.R'
     def python_environment = python_impl ? """
@@ -229,7 +229,7 @@ process SUMMARISE_PSITE_QC {
 
     script:
         """
-        psite_multiqc.py --transcripts ${params.psite_transcripts} --implementation ${params.ribowaltz_implementation} $psites
+        psite_multiqc.py --transcripts ${params.psite_transcripts} --implementation ${params.psite_implementation} $psites
         cat <<-END_VERSIONS > versions.yml
         "${task.process}":
             python: \$(python --version 2>&1 | sed 's/Python //')

@@ -14,10 +14,10 @@ from pathlib import Path
 REGIONS = {"5utr": "5' UTR", "cds": "CDS", "3utr": "3' UTR"}
 WINDOWS = {"start": (-25, 40), "stop": (-40, 25)}
 PARENT = {
-    "parent_id": "psite_qc", "parent_name": "riboWaltz: P-site QC",
+    "parent_id": "psite_qc", "parent_name": "P-site QC",
     "section_href": "https://github.com/LabTranslationalArchitectomics/riboWaltz",
-    "parent_description": "P-site positioning and diagnostics from "
-                          "<a href='https://github.com/LabTranslationalArchitectomics/riboWaltz'>riboWaltz</a> "
+    "parent_description": "P-site positioning and diagnostics using the "
+                          "<a href='https://github.com/LabTranslationalArchitectomics/riboWaltz'>riboWaltz</a> method "
                           "(<a href='https://doi.org/10.1371/journal.pcbi.1006169'>Lauria et al., 2018</a>). "
                           "Plots pool the read lengths retained after length and periodicity filtering for each sample.",
 }
@@ -69,11 +69,11 @@ def main(paths, transcripts="representative", implementation="r"):
         escape(sample), ", ".join(map(str, sorted(counts["lengths"]))))
         for sample, counts in samples.items())
     scope = "All BAM-observed transcripts with an annotated CDS" if transcripts == "all_cds" else "Representative/custom transcript reference"
-    backend = ("Python port of riboWaltz 1.2.0 calculations; original R diagnostic PDFs"
+    backend = ("Python reimplementation of the riboWaltz 1.2.0 method; R diagnostic PDFs"
                if implementation == "python" else "R riboWaltz package")
     parent = dict(PARENT, extra="<p><strong>Implementation:</strong> " + backend + ".</p>"
                                "<p><strong>Transcript selection:</strong> " + scope + ".</p>"
-                               "<p><strong>Read lengths retained for riboWaltz</strong></p><ul>" + retained + "</ul>")
+                               "<p><strong>Retained read lengths</strong></p><ul>" + retained + "</ul>")
     if transcripts == "all_cds":
         parent["parent_description"] += " Counts represent transcript assignments; genomic tracks count each unambiguous read once."
 

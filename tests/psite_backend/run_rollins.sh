@@ -48,6 +48,6 @@ nextflow run "$PSITE_REPO/main.nf" -profile singularity,crick -c e2e.config "${r
     --minimum_quality 20 --minimum_length 18 --strandedness forward \
     --expected_length '18:35' --periodicity_threshold 45 --org GRCh38 \
     --outdir "$PSITE_RUN_DIR/results" \
-    --ribowaltz_implementation python \
+    --psite_implementation python \
     --genomic_psite_coverage --psite_per_sample --psite_transcripts all_cds \
     -ansi-log false -resume

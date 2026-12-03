@@ -4,8 +4,8 @@ include { IDENTIFY_PSITES; PLOT_PSITE_QC; MERGE_PSITE_TABLES; SUMMARISE_PSITE_QC
 include { MULTIQC } from '../../modules/local/multiqc'
 
 workflow PSITE_BACKEND_TEST {
-    if (!(params.ribowaltz_implementation in ['r', 'python'])) {
-        error("--ribowaltz_implementation must be 'r' or 'python'")
+    if (!(params.psite_implementation in ['r', 'python'])) {
+        error("--psite_implementation must be 'r' or 'python'")
     }
     samples = Channel.fromPath(params.input, checkIfExists: true)
         .splitCsv(header: true)
@@ -16,7 +16,7 @@ workflow PSITE_BACKEND_TEST {
     IDENTIFY_PSITES(samples, file(params.gtf, checkIfExists: true),
                     file(params.fasta, checkIfExists: true), file(params.transcript_info, checkIfExists: true))
     versions = IDENTIFY_PSITES.out.versions
-    if (params.ribowaltz_implementation == 'python') {
+    if (params.psite_implementation == 'python') {
         PLOT_PSITE_QC(IDENTIFY_PSITES.out.qc_inputs)
         versions = versions.mix(PLOT_PSITE_QC.out.versions)
     }

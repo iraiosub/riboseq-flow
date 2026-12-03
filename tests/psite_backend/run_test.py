@@ -95,7 +95,7 @@ def run(root, inputs, case, implementation, args):
     work.mkdir()
     params = dict(input=str(inputs / 'samples.csv'), gtf=str(inputs / 'genes.gtf'),
                   fasta=str(inputs / 'genome.fa'), transcript_info=str(inputs / (scope + '.tsv')),
-                  ribowaltz_implementation=implementation, psite_per_sample=per_sample,
+                  psite_implementation=implementation, psite_per_sample=per_sample,
                   psite_method=method, psite_transcripts=scope, genomic_psite_coverage=names)
     (work / 'params.json').write_text(json.dumps(params))
     command = [args.nextflow, '-C', str(HERE / 'nextflow.config'), 'run', str(REPO / 'psite_test.nf'),
@@ -135,12 +135,12 @@ def run(root, inputs, case, implementation, args):
         assert 'PLOT_PSITE_QC:' in text and 'pandas:' in text and 'pysam:' in text
         assert 'riboWaltz algorithm (Python port):' in text
     section = json.loads(next((work / 'results/riboseq_qc/multiqc_tables').glob('psite_regions_mqc.json')).read_text())
-    expected_backend = 'Python port of riboWaltz 1.2.0' if implementation == 'python' else 'R riboWaltz package'
+    expected_backend = 'Python reimplementation of the riboWaltz 1.2.0 method' if implementation == 'python' else 'R riboWaltz package'
     assert expected_backend in section['extra']
     reports = list((work / 'results/multiqc').glob('*multiqc_report.html'))
     assert len(reports) == 1, 'Expected one published MultiQC report'
     report = reports[0].read_text()
-    assert 'riboWaltz: P-site QC' in report and expected_backend in report
+    assert 'P-site QC' in report and expected_backend in report
     for section_id in ('psite_regions', 'psite_frames', 'psite_start', 'psite_stop'):
         assert section_id in report, 'Missing MultiQC section: ' + section_id
     assert 'Software Versions' in report and 'IDENTIFY_PSITES' in report
