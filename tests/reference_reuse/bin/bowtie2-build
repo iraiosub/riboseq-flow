@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stand-in for bowtie2-build: writes empty index files at the requested prefix.
+set -eu
+if [ "${1:-}" = "--version" ]; then echo "bowtie2-build stub"; exit 0; fi
+prefix="${@: -1}"
+[ -d "$(dirname "$prefix")" ] || { echo "FAIL: index directory missing for $prefix" >&2; exit 1; }
+for s in 1 2 3 4 rev.1 rev.2; do : > "$prefix.$s.bt2"; done

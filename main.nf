@@ -8,8 +8,16 @@ PREPARE INPUTS
 */
 
 // Check mandatory parameters
+if (!(params.umi_dedup_tool in ['umitools', 'umicollapse'])) {
+    error("--umi_dedup_tool must be 'umitools' or 'umicollapse'")
+}
+
 if (!(params.psite_transcripts in ['representative', 'all_cds'])) {
     error("--psite_transcripts must be 'representative' or 'all_cds'")
+}
+
+if (!(params.psite_implementation in ['r', 'python'])) {
+    error("--psite_implementation must be 'r' or 'python'")
 }
 
 if (!params.input) {
@@ -39,6 +47,8 @@ if(params.org) {
     params.contaminants_fasta = params.genomes[ params.org ].contaminants_fasta
     params.transcript_info = params.genomes[ params.org ].transcript_info
     params.transcript_fasta = params.genomes[ params.org ].transcript_fasta
+    params.bowtie2_index = params.genomes[ params.org ].bowtie2_index
+    params.fai = params.genomes[ params.org ].fai
 
 }  else {
 
@@ -91,6 +101,7 @@ include { RIBOSEQ_QC } from './modules/local/riboseq_qc.nf'
 include { SUMMARISE_RIBOSEQ_QC } from './modules/local/riboseq_qc.nf'
 include { TRACK_READS } from './modules/local/riboseq_qc.nf'
 include { IDENTIFY_PSITES } from './modules/local/ribowaltz.nf'
+include { PLOT_PSITE_QC } from './modules/local/ribowaltz.nf'
 include { MERGE_PSITE_TABLES } from './modules/local/ribowaltz.nf'
 include { SUMMARISE_PSITE_QC } from './modules/local/ribowaltz.nf'
 include { RUST_QC } from './modules/local/ribowaltz.nf'
@@ -371,10 +382,15 @@ workflow RIBOSEQ {
         )
         ch_versions = ch_versions.mix(IDENTIFY_PSITES.out.versions)
 
+        if (params.psite_implementation == 'python') {
+            PLOT_PSITE_QC(IDENTIFY_PSITES.out.qc_inputs)
+            ch_versions = ch_versions.mix(PLOT_PSITE_QC.out.versions)
+        }
+
         if (params.psite_per_sample) {
             MERGE_PSITE_TABLES(
                 IDENTIFY_PSITES.out.psite_offset
-                    .mix(IDENTIFY_PSITES.out.coverage_tables).collect().ifEmpty([])
+                    .mix(IDENTIFY_PSITES.out.coverage_tables).collect()
             )
             ch_versions = ch_versions.mix(MERGE_PSITE_TABLES.out.versions)
             ch_psite_cds_coverage = MERGE_PSITE_TABLES.out.cds_coverage
@@ -401,7 +417,10 @@ workflow RIBOSEQ {
     ch_rust_qc = Channel.empty()
     if (!params.skip_psite && !params.skip_qc) {
 
-        SUMMARISE_PSITE_QC(IDENTIFY_PSITES.out.psites.flatten().collect())
+        SUMMARISE_PSITE_QC(
+            IDENTIFY_PSITES.out.psites.flatten().collect().ifEmpty([]),
+            IDENTIFY_PSITES.out.filter_status.collect()
+        )
         ch_psite_qc = SUMMARISE_PSITE_QC.out.mqc
 
         RUST_QC(

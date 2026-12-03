@@ -1,6 +1,7 @@
 """Run with: python3 -m unittest discover -s tests/software_versions"""
 
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -62,6 +63,21 @@ class SoftwareVersionsTest(unittest.TestCase):
             self.assertEqual(versions["Workflow"]["riboseq-flow"], "1.3.0 / main / abc1234")
             self.assertEqual(sorted(path.name for path in root.iterdir()),
                              ["software_versions.yml", "versions.yml"])
+
+    def test_python_port_and_original_r_qc_keep_distinct_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            python = root / "python.yml"
+            python.write_text(json.dumps({"RIBOSEQ:IDENTIFY_PSITES": {
+                "python": "3.7.12", "numpy": "1.21.6", "pandas": "1.3.5", "pysam": "0.20.0",
+                "riboWaltz algorithm (Python port)": "1.2.0"}}))
+            r = root / "r.yml"
+            r.write_text('"RIBOSEQ:PLOT_PSITE_QC":\n    R: "4.2.2"\n    riboWaltz: "1.2.0"\n')
+            versions = module.collect_versions([python, r], "24.10.2", "test")
+            self.assertEqual(versions["IDENTIFY_PSITES"]["riboWaltz algorithm (Python port)"], "1.2.0")
+            self.assertEqual(versions["IDENTIFY_PSITES"]["pysam"], "0.20.0")
+            self.assertNotIn("riboWaltz", versions["IDENTIFY_PSITES"])
+            self.assertEqual(versions["PLOT_PSITE_QC"], {"R": "4.2.2", "riboWaltz": "1.2.0"})
 
 
 if __name__ == "__main__":

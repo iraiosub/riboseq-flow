@@ -36,11 +36,11 @@ process MULTIQC {
     "${task.process}":
         python: \$(python --version 2>&1 | sed 's/Python //')
         PyYAML: \$(python -c 'import yaml; print(yaml.__version__)')
-        multiqc: \$( multiqc --version | sed -e "s/multiqc, version //g" )
+        multiqc: \$(python -c 'from importlib_metadata import version; print(version("multiqc"))')
     END_VERSIONS
 
     collect_software_versions.py ${workflow.nextflow.version} "$pipeline_version" versions.yml $software_versions
     ln -s software_versions.yml software_mqc_versions.yml
-    multiqc -f $multiqc_config .
+    multiqc -f --config $multiqc_config .
     """
 }

@@ -32,14 +32,15 @@ class MergePsiteTablesTest(unittest.TestCase):
             writer.writerow(header)
             writer.writerows(rows)
 
-    def write_sample(self, directory, sample, rows):
+    def write_sample(self, directory, sample, rows, prefix=False):
         directory = self.tables / directory
-        self.write_table(directory / "psite_offset.tsv.gz",
+        sample_prefix = sample + "." if prefix else ""
+        self.write_table(directory / (sample_prefix + "psite_offset.tsv.gz"),
                          ["sample", "length", "corrected_offset_from_5"],
                          [(sample, 29, 12), (sample, 28, 12)])
         for filename, keys in COVERAGE_FILES.items():
             values = [3, 5, 0, -8, "cds"] if "start" in keys else [90, "all"]
-            self.write_table(directory / filename, keys + [sample],
+            self.write_table(directory / (sample_prefix + filename), keys + [sample],
                              [(transcript, *values, count) for transcript, count in rows])
 
     def run_merge(self):
@@ -77,6 +78,21 @@ class MergePsiteTablesTest(unittest.TestCase):
             header, coverage = self.read_table(filename)
             self.assertEqual(header, keys + ["001"])
             self.assertEqual([(row["transcript"], row["001"]) for row in coverage], [("0001", "5")])
+
+    def test_prefixed_samples_merge_into_combined_tables(self):
+        # Dots and output-like words in sample IDs must not change table grouping.
+        self.write_sample("01", "sample.psite_offset.rep1", [("0001", 7), ("0003", 11)], prefix=True)
+        self.write_sample("02", "002", [("0001", 5), ("0002", 3)], prefix=True)
+        self.run_merge()
+        _, offsets = self.read_table("psite_offset.tsv.gz")
+        self.assertEqual([(row["sample"], row["length"]) for row in offsets],
+                         [("002", "28"), ("002", "29"),
+                          ("sample.psite_offset.rep1", "28"), ("sample.psite_offset.rep1", "29")])
+        for filename, keys in COVERAGE_FILES.items():
+            header, coverage = self.read_table(filename)
+            self.assertEqual(header, keys + ["002", "sample.psite_offset.rep1"])
+            self.assertEqual({row["transcript"]: (row["002"], row["sample.psite_offset.rep1"]) for row in coverage},
+                             {"0001": ("5", "7"), "0002": ("3", "0"), "0003": ("0", "11")})
 
 
 if __name__ == "__main__":

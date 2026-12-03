@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
+## [Unreleased]
+
+### Added
+
+- `--psite_implementation r|python` to select the established R backend (default) or a faster Python reimplementation of riboWaltz 1.2.0, retaining scientific table formats and downstream inputs. Speedup depends on the dataset.
+- Original riboWaltz diagnostic PDFs for the Python backend, with sample-exclusion and offset-agreement checks. MultiQC reports the backend and software versions.
+- `--umi_dedup_tool umitools|umicollapse` to select UMI-tools (default) or the nf-core UMICollapse module for genome and transcriptome deduplication, using the existing UMI extraction settings and downstream output formats.
+- `--cutadapt_first` to remove adapters before UMI-tools extraction, with quality trimming after extraction to preserve barcode boundaries. The default preprocessing order is unchanged.
+- `--cutadapt_umi_5p` and `--cutadapt_umi_3p` for fixed-length UMI extraction at either or both read ends using Cutadapt. Adapter removal precedes extraction, followed by quality trimming, end cutting and length filtering. This mode requires `--with_umi --skip_umi_extract`.
+- `--discard_untrimmed` to discard reads without a detected adapter.
+- `--bowtie2_index` and `--fai` to reuse a prebuilt contaminants Bowtie2 index and genome FASTA index instead of rebuilding them.
+- Per-sample `psite_filter_status.tsv` outputs and a MultiQC filtering summary recording retained read lengths and exclusion reasons for both P-site implementations.
+- Expanded regression tests for scientific-output parity, filtering outcomes, UMI processing and prepared-reference reuse, with CI coverage for the optional backends.
+
+### Changed
+
+- Reduced memory use in general ribo-seq QC while preserving reporting calculations and published output formats.
+- Removed redundant BED sorting from deduplication exports. BED records retain coordinate order within each reference; reference order follows the BAM header instead of alphabetical order.
+
+### Fixed
+
+- Kept the MultiQC P-site QC section when no samples pass filtering, displaying "P-site analysis skipped: no samples passed the filters." and each sample's exclusion reason. The outcome remains nonfatal, and per-sample table merging is skipped when no samples produce tables.
+- Loaded the specified MultiQC YAML file explicitly with `--config` and reported the installed MultiQC package version.
+- Applied sample prefixes to P-site task outputs and published results in per-sample mode, including runtime diagnostics, filtering status, offset/coverage tables and plots. Sample-prefixed tables merge into the existing combined filenames, and offset plots include sample IDs in both execution modes (e.g. `<sample_id>.27.pdf`).
+- Resolved Bowtie2 index prefixes inside staged directories for both `.bt2` and `.bt2l` indexes and published generated indexes as reusable directories.
+
+---
 ## [v1.4.0] - 2026-11-25
 ### Added
 - `--psite_length_range` for P-site length filtering independently of read QC.

@@ -9,12 +9,14 @@ process IDENTIFY_PSITES {
     label 'process_high'
 
     // conda "bioconda::ribowaltz=1.2.0"
-    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
+    container "${ params.psite_implementation == 'python' ?
+        'docker.io/iraiosub/nf-riboseq-qc@sha256:719e18799ff01b3071cb2187fcae78efaafe53faa604ca4a0bf224663f0cefba' :
+        (workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/ribowaltz:1.2.0--r42hdfd78af_1' :
-        'quay.io/biocontainers/ribowaltz:1.2.0--r42hdfd78af_1' }"
+        'quay.io/biocontainers/ribowaltz:1.2.0--r42hdfd78af_1') }"
 
     publishDir "${params.outdir}/psites", saveAs: { filename ->
-        if (filename == 'versions.yml') return null
+        if (filename == 'versions.yml' || filename.startsWith('psite_qc_inputs')) return null
         if (!params.psite_per_sample) return filename
         def file = new File(filename)
         def directory = filename.startsWith('offset_plot/') ? 'offset_plot/' : file.parent ? "${file.parent}/" : ''
@@ -29,15 +31,18 @@ process IDENTIFY_PSITES {
     path(transcript_info)
 
     output:
-    path("psite_offset.tsv.gz"), emit: psite_offset, optional: true
+    path("*psite_runtime.txt"), emit: runtime_info, optional: true
+    path("*psite_filter_status.tsv"), emit: filter_status
+    path("*psite_offset.tsv.gz"), emit: psite_offset, optional: true
     path("offset_plot/**/*.pdf"), emit: offset_plot, optional: true
     path("*.psite.tsv.gz"), emit: psites, optional: true
-    path("codon_coverage_rpf.tsv.gz"), emit: codon_coverage_rpf, optional: true
-    path("codon_coverage_psite.tsv.gz"), emit: codon_coverage_psite, optional: true
-    path("cds_coverage_psite.tsv.gz"), emit: cds_coverage, optional: true
+    path("*codon_coverage_rpf.tsv.gz"), emit: codon_coverage_rpf, optional: true
+    path("*codon_coverage_psite.tsv.gz"), emit: codon_coverage_psite, optional: true
+    path("*cds_coverage_psite.tsv.gz"), emit: cds_coverage, optional: true
     path("*nt_coverage_psite.tsv.gz"), emit: cds_window_coverage, optional: true
     path("*coverage*.tsv.gz"), emit: coverage_tables, optional: true
     path("ribowaltz_qc/*.pdf"), emit: ribowaltz_qc, optional: true
+    tuple val(sample_id), path("psite_qc_inputs"), emit: qc_inputs, optional: true
     path("versions.yml"), emit: versions
 
     script:
@@ -47,6 +52,15 @@ process IDENTIFY_PSITES {
     method = params.psite_method
     def genomic_coverage = params.genomic_psite_coverage || params.genomic_codon_coverage
     def sample_arg = params.psite_per_sample ? " '${sample_id.replace("'", "'\\''")}'" : ''
+    def python_impl = params.psite_implementation == 'python'
+    def launcher = python_impl ? 'python3' : 'Rscript --vanilla'
+    def script_name = python_impl ? 'identify_psites.py' : 'identify_psites.R'
+    def python_environment = python_impl ? """
+        export PSITE_THREADS=${task.cpus}
+        export PSITE_QC_DIR=psite_qc_inputs
+        export PSITE_PROCESS='${task.process}'
+        """ : ''
+    def version_command = python_impl ? '' : "software_versions.R \"${task.process}\" riboWaltz data.table ggplot2 GenomicAlignments"
 
     // identify_p_sites.R -b $bam_folder -g $gtf -f $fasta -l $length_range --qc --method --periodicity
 
@@ -54,12 +68,60 @@ process IDENTIFY_PSITES {
 
         INPUT=`echo $bam_list | sed 's/ /,/g'`
 
-        Rscript --vanilla "${workflow.projectDir}/bin/identify_psites.R" \$INPUT $gtf $fasta $length_range $periodicity_threshold $method ${params.exclude_start} ${params.exclude_end} $transcript_info ${params.psite_per_sample} $genomic_coverage ${params.psite_transcripts}$sample_arg
+        $python_environment
 
-        software_versions.R "${task.process}" riboWaltz data.table ggplot2 GenomicAlignments
+        $launcher "${workflow.projectDir}/bin/$script_name" \$INPUT $gtf $fasta $length_range $periodicity_threshold $method ${params.exclude_start} ${params.exclude_end} $transcript_info ${params.psite_per_sample} $genomic_coverage ${params.psite_transcripts}$sample_arg
+
+        bash "${workflow.projectDir}/bin/prefix_psite_outputs.sh"$sample_arg
+
+        $version_command
 
         """
 
+}
+
+
+process PLOT_PSITE_QC {
+
+    tag "${sample_id}"
+    label 'process_single'
+    label 'process_medium_memory'
+
+    container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
+        'https://depot.galaxyproject.org/singularity/ribowaltz:1.2.0--r42hdfd78af_1' :
+        'quay.io/biocontainers/ribowaltz:1.2.0--r42hdfd78af_1' }"
+
+    publishDir "${params.outdir}/psites", saveAs: { filename ->
+        if (filename == 'versions.yml') return null
+        if (!params.psite_per_sample) return filename
+        def file = new File(filename)
+        def directory = filename.startsWith('offset_plot/') ? 'offset_plot/' : file.parent ? "${file.parent}/" : ''
+        def name = file.name.startsWith("${sample_id}.") ? file.name : "${sample_id}.${file.name}"
+        "${sample_id}/${directory}${name}"
+    }, mode: 'copy', overwrite: true
+
+    input:
+    tuple val(sample_id), path(qc_inputs)
+
+    output:
+    path("offset_plot/**/*.pdf"), emit: offset_plot, optional: true
+    path("ribowaltz_qc/*.pdf"), emit: ribowaltz_qc, optional: true
+    path("versions.yml"), emit: versions
+
+    script:
+    def sample_arg = params.psite_per_sample ? " '${sample_id.replace("'", "'\\''")}'" : ''
+
+        """
+        export OMP_NUM_THREADS=1
+        export OMP_THREAD_LIMIT=1
+        export OPENBLAS_NUM_THREADS=1
+        export MKL_NUM_THREADS=1
+        export R_DATATABLE_NUM_THREADS=1
+
+        Rscript --vanilla "${workflow.projectDir}/bin/plot_psite_qc.R" $qc_inputs
+        bash "${workflow.projectDir}/bin/prefix_psite_outputs.sh"$sample_arg
+        software_versions.R "${task.process}" riboWaltz data.table ggplot2 GenomicAlignments
+        """
 }
 
 
@@ -162,6 +224,7 @@ process SUMMARISE_PSITE_QC {
 
     input:
     path(psites)
+    path(filter_status, stageAs: 'filter_status/??/*')
 
     output:
     path("psite_*_mqc.json"), emit: mqc, optional: true
@@ -169,7 +232,7 @@ process SUMMARISE_PSITE_QC {
 
     script:
         """
-        psite_multiqc.py --transcripts ${params.psite_transcripts} $psites
+        psite_multiqc.py --transcripts ${params.psite_transcripts} --implementation ${params.psite_implementation} --filter-status-dir filter_status $psites
         cat <<-END_VERSIONS > versions.yml
         "${task.process}":
             python: \$(python --version 2>&1 | sed 's/Python //')
