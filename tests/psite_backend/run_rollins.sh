@@ -22,13 +22,16 @@ PSITE_INPUT=${PSITE_INPUT:-/camp/lab/ulej/home/shared/oscar_ira_riboloco/riboloc
 mkdir -p "$PSITE_RUN_DIR"
 cd "$PSITE_RUN_DIR"
 
+# Pass the index as a top-level parameter so included subworkflows see it too.
+reference_args=()
+if [[ -n ${PSITE_STAR_INDEX:-} ]]; then
+    reference_args+=(--star_index "$PSITE_STAR_INDEX")
+fi
+
 # Fail the validation run if any stage fails. Optional existing references avoid
 # rebuilding the same genome index; all read-processing stages still execute.
 cat > e2e.config <<'CONFIG'
 process.errorStrategy = 'terminate'
-if (System.getenv('PSITE_STAR_INDEX')) {
-    params.genomes.GRCh38.star_index = System.getenv('PSITE_STAR_INDEX')
-}
 if (System.getenv('PSITE_FASTA')) {
     params.genomes.GRCh38.fasta = System.getenv('PSITE_FASTA')
 }
@@ -38,7 +41,7 @@ if (System.getenv('PSITE_GTF')) {
 CONFIG
 
 git -C "$PSITE_REPO" rev-parse HEAD > tested_commit.txt
-nextflow run "$PSITE_REPO/main.nf" -profile singularity,crick -c e2e.config \
+nextflow run "$PSITE_REPO/main.nf" -profile singularity,crick -c e2e.config "${reference_args[@]}" \
     --input "$PSITE_INPUT" \
     --skip_umi_extract --cut_end 7 --adapter_threeprime 'A{10}' \
     --minimum_quality 20 --minimum_length 18 --strandedness forward \
