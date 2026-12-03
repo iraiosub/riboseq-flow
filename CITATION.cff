@@ -16,7 +16,7 @@ doi: "10.5281/zenodo.10372020"
 url: "https://github.com/iraiosub/riboseq-flow"
 repository-code: "https://github.com/iraiosub/riboseq-flow"
 
-version: "1.6.0"
+version: "1.5.0"
 date-released: "2026-12-03"
 license: "MIT"
 
