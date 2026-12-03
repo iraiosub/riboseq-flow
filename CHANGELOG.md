@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+---
+## [v1.5.0] - 2026-12-03
+
 ### Added
 
 - `--psite_implementation r|python` to select the established R backend (default) or a faster Python reimplementation of riboWaltz 1.2.0, retaining scientific table formats and downstream inputs. Speedup depends on the dataset.
@@ -165,6 +168,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - The first main release of **riboseq-flow**.
 
+[Unreleased]: https://github.com/iraiosub/riboseq-flow/compare/v1.5.0...HEAD
+[v1.5.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.5.0
 [v1.4.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.4.0
 [v1.3.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.3.0
 [v1.2.3]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.2.3
