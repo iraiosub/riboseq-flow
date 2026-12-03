@@ -41,6 +41,8 @@ jobs:
           wget -qO- get.nextflow.io | bash
           mv nextflow /usr/local/bin/
           nextflow -version
+      - name: Test resequenced FASTQ merging and single-run passthrough
+        run: python3 tests/fastq_concat/run_test.py
       - run: nextflow run ${GITHUB_WORKSPACE}/main.nf -profile github,docker
   test-riboseq-flow-umicollapse:
     runs-on: ubuntu-latest

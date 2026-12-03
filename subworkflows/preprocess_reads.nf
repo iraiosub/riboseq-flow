@@ -5,13 +5,9 @@ nextflow.enable.dsl=2
 
 include { CUTADAPT; CUTADAPT_TRIM; CUTADAPT_CUT_FILTER } from '../modules/local/cutadapt.nf'
 include { UMITOOLS_EXTRACT } from '../modules/local/umitools.nf'
+include { CAT_FASTQ } from '../modules/nf-core/cat/fastq/main'
 
 // reads.into { reads_raw; reads_trimmed }
-// Create channel for optional input
-ch_optional = Channel
-            .fromPath( params.input )
-            .splitCsv(header:true)
-            .map { row -> [ row.sample, [] ] }
 
 workflow PREPROCESS_READS {
 
@@ -58,12 +54,25 @@ workflow PREPROCESS_READS {
         error "--discard_untrimmed needs an adapter sequence (--adapter_threeprime or --adapter_fiveprime)."
     }
 
+    // Merge sequencing runs of the same sample before any preprocessing.
+    ch_fastq = reads.groupTuple().branch { sample_id, fastqs ->
+        single: fastqs.size() == 1
+        multiple: fastqs.size() > 1
+    }
+    CAT_FASTQ(ch_fastq.multiple.map { sample_id, fastqs ->
+        [ [id: sample_id, single_end: true], fastqs ]
+    })
+    ch_reads = ch_fastq.single.map { sample_id, fastqs -> [ sample_id, fastqs[0] ] }
+        .mix(CAT_FASTQ.out.reads.map { meta, fastq -> [ meta.id, fastq ] })
+    ch_versions = ch_versions.mix(CAT_FASTQ.out.versions)
+    ch_optional = ch_reads.map { sample_id, fastq -> [ sample_id, [] ] }
+
     if (cutadapt_first) {
 
         // Remove adapters first so 3' UMIs can be anchored to the trimmed end.
         // Record UMIs before quality trimming can remove barcode bases.
         // Extra cut_end bases and length filtering remain after UMI extraction.
-        CUTADAPT_TRIM(reads)
+        CUTADAPT_TRIM(ch_reads)
         UMITOOLS_EXTRACT(CUTADAPT_TRIM.out.trimmed_fastq)
         CUTADAPT_CUT_FILTER(UMITOOLS_EXTRACT.out.fastq)
         ch_versions = ch_versions.mix(CUTADAPT_TRIM.out.versions, UMITOOLS_EXTRACT.out.versions, CUTADAPT_CUT_FILTER.out.versions)
@@ -77,7 +86,7 @@ workflow PREPROCESS_READS {
 
     } else if (params.with_umi && !params.skip_umi_extract) {
 
-        UMITOOLS_EXTRACT(reads)
+        UMITOOLS_EXTRACT(ch_reads)
         ch_versions = ch_versions.mix(UMITOOLS_EXTRACT.out.versions)
 
         if (!params.skip_trimming) {
@@ -107,7 +116,7 @@ workflow PREPROCESS_READS {
         // Skip UMI-extract 
         if (!params.skip_trimming) {
 
-            CUTADAPT(reads)
+            CUTADAPT(ch_reads)
             ch_versions = ch_versions.mix(CUTADAPT.out.versions)
             trimmed_fastq = CUTADAPT.out.trimmed_fastq
             cut_fastq = CUTADAPT.out.cut_fastq
@@ -116,9 +125,9 @@ workflow PREPROCESS_READS {
             
         }  else {
             // Trimming and UMI extract disabled, so all channels are the original reads 
-            trimmed_fastq = reads
-            cut_fastq = reads
-            fastq = reads
+            trimmed_fastq = ch_reads
+            cut_fastq = ch_reads
+            fastq = ch_reads
             logs = ch_optional
         }
     }
