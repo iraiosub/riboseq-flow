@@ -16,7 +16,7 @@ Every step below names the riboWaltz / R code it copies.
 Where riboWaltz 1.2.0 under R 4.2 would stop with an error (tied best offsets, an NA in an `if`, a codon past
 the transcript end), this script stops too.
 """
-import csv, gzip, json, math, multiprocessing as mp, os, platform, re, sys, time
+import csv, gzip, io, json, math, multiprocessing as mp, os, platform, re, sys, time
 from array import array
 
 for variable in ("OMP_NUM_THREADS", "OMP_THREAD_LIMIT", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "R_DATATABLE_NUM_THREADS"):
@@ -82,8 +82,12 @@ def _chunk(job):
         d[k] = v
     # POSIX newlines are already the default; omitting the renamed keyword also
     # supports pandas 1.3.5 in the existing pinned QC image.
-    return gzip.compress(pd.DataFrame(d).to_csv(sep="\t", index=False, header=header).encode(),
-                         6, mtime=0)
+    # gzip.compress gained its mtime argument in Python 3.8. GzipFile supports
+    # deterministic headers in Python 3.7, used by the pinned QC container.
+    buffer = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=buffer, compresslevel=6, mtime=0) as handle:
+        handle.write(pd.DataFrame(d).to_csv(sep="\t", index=False, header=header).encode())
+    return buffer.getvalue()
 
 def write_tsv(path, cols, n, dbl=(), step=2_000_000):
     """dbl: whole-number columns that R holds as double (written 1e+05 style when shorter)."""

@@ -21,8 +21,11 @@ jobs:
         run: |
           wget -qO- get.nextflow.io | bash
           mv nextflow /usr/local/bin/
-      - name: Test Python import, allocation and compatibility
-        run: python -m unittest discover -s tests/psite_backend -p test_python.py
+      - name: Test Python import, allocation and compatibility in the pinned image
+        run: >-
+          docker run --rm -v "$PWD:/workspace" -w /workspace --entrypoint python3
+          docker.io/iraiosub/nf-riboseq-qc@sha256:719e18799ff01b3071cb2187fcae78efaafe53faa604ca4a0bf224663f0cefba
+          -m unittest discover -s tests/psite_backend -p test_python.py
       - name: Compare R and Python tables and original QC PDFs in containers
         run: python tests/psite_backend/run_test.py --profile docker
   test-riboseq-flow:

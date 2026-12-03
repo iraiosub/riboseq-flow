@@ -44,14 +44,19 @@ class PythonPsiteTest(unittest.TestCase):
             self.assertEqual([r['p_site_codon'] for r in rows], ['ATG', 'AAA', 'TAG'])
             self.assertEqual({r['sample'] for r in rows}, {'007'})
 
-    def test_writer_supports_the_existing_pandas_13_signature(self):
+    def test_writer_supports_existing_python_37_and_pandas_13_signatures(self):
         original = pd.DataFrame.to_csv
+        compress = gzip.compress
         def pandas_13(frame, sep=',', index=True, header=True):
             return original(frame, sep=sep, index=index, header=header)
+        def gzip_37(data, compresslevel=9):
+            return compress(data, compresslevel)
         with tempfile.TemporaryDirectory() as directory, \
-             mock.patch.object(pd.DataFrame, 'to_csv', pandas_13):
+             mock.patch.object(pd.DataFrame, 'to_csv', pandas_13), \
+             mock.patch.object(gzip, 'compress', gzip_37):
             path = Path(directory) / 'table.tsv.gz'
             module.write_tsv(str(path), {'sample': np.array(['007'])}, 1)
+            self.assertEqual(path.read_bytes()[4:8], b'\0' * 4)
             with gzip.open(path, 'rt') as handle:
                 self.assertEqual(handle.read(), 'sample\n007\n')
 
