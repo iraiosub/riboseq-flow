@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ---
+## [v1.6.0] - 2026-12-03
+
+### Added
+
+- Support for resequenced samples and multiple sequencing lanes by repeating the same `sample` name on separate samplesheet rows. Gzipped FASTQs are concatenated with the nf-core `cat/fastq` module before UMI extraction and trimming; samples with a single FASTQ are passed through directly.
+- Regression tests and CI coverage for FASTQ merging, single-FASTQ passthrough, input files with identical basenames, and one output per sample.
+
+### Fixed
+
+- Kept optional read-tracking and mapping-length inputs unique per sample when multiple samplesheet rows refer to the same sample.
+
+---
 ## [v1.5.0] - 2026-12-03
 
 ### Added
@@ -168,7 +180,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - The first main release of **riboseq-flow**.
 
-[Unreleased]: https://github.com/iraiosub/riboseq-flow/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/iraiosub/riboseq-flow/compare/v1.6.0...HEAD
+[v1.6.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.6.0
 [v1.5.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.5.0
 [v1.4.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.4.0
 [v1.3.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.3.0
