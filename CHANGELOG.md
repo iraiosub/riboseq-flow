@@ -17,16 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `--cutadapt_umi_5p` and `--cutadapt_umi_3p` for fixed-length UMI extraction at either or both read ends using Cutadapt. Adapter removal precedes extraction, followed by quality trimming, end cutting and length filtering. This mode requires `--with_umi --skip_umi_extract`.
 - `--discard_untrimmed` to discard reads without a detected adapter.
 - `--bowtie2_index` and `--fai` to reuse a prebuilt contaminants Bowtie2 index and genome FASTA index instead of rebuilding them.
-- Flow schemas for genome preparation and ribo-seq analysis, including prepared-reference inputs, backend options and curated outputs. Existing transcript-info and transcript-FASTA inputs are exposed for reference reuse.
 - Per-sample `psite_filter_status.tsv` outputs and a MultiQC filtering summary recording retained read lengths and exclusion reasons for both P-site implementations.
 - Expanded regression tests for scientific-output parity, filtering outcomes, UMI processing and prepared-reference reuse, with CI coverage for the optional backends.
 
 ### Changed
 
 - Reduced memory use in general ribo-seq QC through streamed BAM reading and disk-backed read selection and counting. The implementation uses the image's existing pysam dependency where supported, retains an R reader fallback, and preserves the reporting calculations and published output formats.
-- Limited native-library and data.table threads to one in R P-site identification and recorded runtime/thread diagnostics. General ribo-seq QC receives the allocated task CPU count.
 - Applied configured CPU, memory and time caps to process resource requests. Increased the `process_high` default memory request from 72 to 144 GB.
-- Changed the default process error strategy from retry/finish to `ignore` and reduced the default `maxRetries` from two to one. Process-specific overrides still apply.
 - Removed redundant BED sorting from deduplication exports. BED records retain coordinate order within each reference; reference order follows the BAM header instead of alphabetical order.
 - Qualified custom Docker Hub container images with `docker.io` for explicit registry resolution, including Singularity runs.
 
