@@ -85,6 +85,7 @@ process PLOT_PSITE_QC {
 
     tag "${sample_id}"
     label 'process_single'
+    label 'process_medium_memory'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/ribowaltz:1.2.0--r42hdfd78af_1' :
