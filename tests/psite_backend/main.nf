@@ -17,7 +17,7 @@ workflow PSITE_BACKEND_TEST {
                     file(params.fasta, checkIfExists: true), file(params.transcript_info, checkIfExists: true))
     versions = IDENTIFY_PSITES.out.versions
     if (params.ribowaltz_implementation == 'python') {
-        PLOT_PSITE_QC(samples.join(IDENTIFY_PSITES.out.qc_inputs))
+        PLOT_PSITE_QC(IDENTIFY_PSITES.out.qc_inputs)
         versions = versions.mix(PLOT_PSITE_QC.out.versions)
     }
     if (params.psite_per_sample) {

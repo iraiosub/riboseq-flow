@@ -21,13 +21,14 @@ def fixtures(root):
     root.mkdir()
     (root / 'genome.fa').write_text('>chrT\n' + 'ACGT' * 400 + '\n')
     rows = []
-    for tx, strand, start in (('txP', '+', 1), ('txM', '-', 401), ('txUnused', '+', 801)):
+    # "filler" is a valid transcript ID and must not collide with QC placeholder rows.
+    for tx, strand, start in (('txP', '+', 1), ('filler', '-', 401), ('txUnused', '+', 801)):
         attributes = 'gene_id "g{}"; transcript_id "{}";'.format(tx, tx)
         for feature, lo, hi in (('exon', start, start + 329), ('CDS', start + 60, start + 269)):
             rows.append('\t'.join(map(str, ('chrT', 'test', feature, lo, hi, '.', strand,
                                            '0' if feature == 'CDS' else '.', attributes))))
     (root / 'genes.gtf').write_text('\n'.join(rows) + '\n')
-    for scope, transcripts in (('representative', ['txP']), ('all_cds', ['txP', 'txM', 'txUnused'])):
+    for scope, transcripts in (('representative', ['txP']), ('all_cds', ['txP', 'filler', 'txUnused'])):
         with (root / (scope + '.tsv')).open('w', newline='') as handle:
             writer = csv.writer(handle, delimiter='\t')
             writer.writerow(['transcript_id', 'cds_start', 'cds_end', 'cds_length', 'tx_length'])
@@ -35,11 +36,11 @@ def fixtures(root):
     bams = []
     for sample, prefix in (('sample007', 'inputA'), ('sampleB', 'inputB')):
         sam = root / (prefix + '.sam')
-        lines = ['@HD\tVN:1.6\tSO:unsorted', '@SQ\tSN:txP\tLN:330', '@SQ\tSN:txM\tLN:330']
+        lines = ['@HD\tVN:1.6\tSO:unsorted', '@SQ\tSN:txP\tLN:330', '@SQ\tSN:filler\tLN:330']
         def read(name, tx, start, length, cigar=None, flag=0):
             lines.append('\t'.join(map(str, (name, flag, tx, start, 255, cigar or str(length) + 'M',
                                              '*', 0, 0, 'A' * length, 'I' * length))))
-        for tx in ('txP', 'txM'):
+        for tx in ('txP', 'filler'):
             for length, peaks in ((28, [(48, 80)]), (29, [(48, 40)]), (30, [(43, 20), (48, 10)])):
                 for center, count in peaks:
                     for shift, copies in ((-1, 3), (0, count), (1, 3)):
@@ -99,7 +100,7 @@ def run(root, inputs, case, implementation, args):
     (work / 'params.json').write_text(json.dumps(params))
     command = [args.nextflow, '-C', str(HERE / 'nextflow.config'), 'run', str(REPO / 'psite_test.nf'),
                '-params-file', str(work / 'params.json'),
-               '-ansi-log', 'false']
+               '-ansi-log', 'false', '-with-trace', str(work / 'trace.tsv')]
     if args.profile:
         command += ['-profile', args.profile]
     with (work / 'nextflow.log').open('w') as log:
@@ -114,6 +115,19 @@ def run(root, inputs, case, implementation, args):
             assert '0001' in {row['read_name'] for row in rows}
             assert not any(row['read_name'].endswith(('drop-indel', 'reverse')) for row in rows)
     if implementation == 'python':
+        with (work / 'trace.tsv').open() as handle:
+            plot_tasks = [row for row in csv.DictReader(handle, delimiter='\t')
+                          if row['process'].endswith(':PLOT_PSITE_QC')]
+        assert len(plot_tasks) == (2 if per_sample else 1), 'Missing Python QC tasks'
+        compact_files = {'annotation.tsv.gz', 'settings.tsv', 'samples.tsv', 'lengths.tsv.gz',
+                         'start_codon_reads.tsv.gz', 'read_end_window_reads.tsv.gz',
+                         'psite_frames.tsv.gz', 'psite_regions.tsv.gz', 'psite_codons.tsv.gz',
+                         'psite_metaprofile.tsv.gz', 'psite_offset.tsv.gz'}
+        for task in plot_tasks:
+            assert task['cpus'] == '1' and task['status'] == 'COMPLETED' and task['exit'] == '0', task
+            task_dir = Path(task['workdir'])
+            assert not list(task_dir.glob('*.bam')), 'QC task staged a BAM'
+            assert {p.name for p in (task_dir / 'psite_qc_inputs').iterdir()} == compact_files
         for path in (work / 'results/psites').rglob('*psite_runtime.txt'):
             runtime = json.loads(path.read_text())
             assert runtime['implementation'] == 'python' and 1 <= runtime['workers'] <= 2

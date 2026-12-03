@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `--discard_untrimmed` to discard reads in which no adapter was found.
 
 ### Changed
+- The Python P-site backend now passes compact read-window and count tables to the original riboWaltz plotting functions. `PLOT_PSITE_QC` no longer stages BAMs or full P-site tables and uses `process_single` (one CPU, 6 GB by default), while retaining diagnostic PDFs and checking offset percentages as well as offset values.
 - Removed redundant BED sorting from genome and transcriptome deduplication exports for both UMI-tools and UMICollapse. BED records retain coordinate order within each reference; reference order now follows the BAM header instead of alphabetical order.
 
 ### Fixed

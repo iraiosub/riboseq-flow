@@ -8,7 +8,9 @@ Writes psite_offset.tsv.gz, <sample>.psite.tsv.gz, codon_coverage_rpf.tsv.gz, co
 cds_coverage_psite.tsv.gz and cds_plus<S>nt_minus<E>nt_coverage_psite.tsv.gz, with the same columns, row order and
 number formatting as the R script, so MERGE_PSITE_TABLES, GET_PSITE_TRACKS, SUMMARISE_PSITE_QC and RUST_QC see the
 same input. The pipeline generates the original riboWaltz PDFs in a separate R QC task.
-PSITE_THREADS limits workers (default 1). PSITE_QC_DIR enables the internal handoff to that task.
+PSITE_THREADS limits workers (default 1). PSITE_QC_DIR=<dir> also writes small plot inputs there (reads near start /
+stop codons, and per-length, frame, region and codon counts) so that task, plot_psite_qc.R, can draw every riboWaltz
+plot with riboWaltz's own functions without reading the BAM again.
 Needs pysam, numpy and pandas. Algorithm reference: Lauria et al. (2018),
 https://doi.org/10.1371/journal.pcbi.1006169 and
 https://github.com/LabTranslationalArchitectomics/riboWaltz/tree/v1.2.0 .
@@ -235,25 +237,94 @@ def read_bam(path, ok, keep_names):
     return refs, T, S, E, names
 
 
-def write_qc_inputs(directory, anno, keep_tx, samples, kept, settings):
-    """Reference metadata and hard links; no second copy of the per-read tables."""
-    if not directory:
+# ---------- small inputs for plot_psite_qc.R ----------
+# Every riboWaltz QC plot needs only a slice of the reads (those near a start or stop codon) or counts (per length,
+# per frame, per region, per codon). plot_psite_qc.R turns these back into tables that give riboWaltz's own plot
+# functions exactly the counts they would get from the full data, so the BAM is not read a second time.
+# Window sizes match the R script's calls: rends_heat / metaprofile_psite(utr5l = 25, cdsl = 40, utr3l = 25).
+U5L, CDSL, U3L = 25, 40, 25
+
+
+def ref_lengths(refs, anno, plot_tx):
+    """l_utr5, l_cds, l_utr3 per BAM reference; -1 for transcripts not in the plotting annotation (annotation.dt)."""
+    a = np.array([anno[r][4:7] if r in plot_tx else (-1, -1, -1) for r in refs], dtype=np.int64).reshape(-1, 3)
+    return a[:, 0], a[:, 1], a[:, 2]
+
+
+def write_parts(path, parts, names):
+    """parts: [(sample, {column: array})]; one table with a sample column first."""
+    lookup = np.array([p[0] for p in parts] or [""])
+    codes = np.concatenate([np.full(len(c[names[0]]), i) for i, (_, c) in enumerate(parts)] or [np.zeros(0, np.int64)])
+    cols = {"sample": (lookup, codes)}
+    for k in names:
+        cols[k] = np.concatenate([c[k] for _, c in parts] or [np.zeros(0, np.int64)])
+    write_tsv(path, cols, len(codes))
+
+
+def write_qc_reads(d, anno, tx_names, samples, lenpass, kept, settings):
+    """Inputs for the read-based plots: rlength_distr, rends_heat, psite(plot = TRUE)."""
+    if not d:
         return
-    os.makedirs(directory, exist_ok=True)
-    transcripts = sorted(anno)
-    cols = {"transcript": np.array(transcripts)}
-    for key, offset in (("l_tr", 3), ("l_utr5", 4), ("l_cds", 5), ("l_utr3", 6)):
-        cols[key] = np.array([anno[tx][offset] for tx in transcripts], dtype=np.int64)
-    cols["selected"] = np.array([int(tx in keep_tx) for tx in transcripts], dtype=np.int8)
-    write_tsv(os.path.join(directory, "annotation.tsv.gz"), cols, len(transcripts))
-    with open(os.path.join(directory, "settings.tsv"), "w", newline="") as handle:
+    os.makedirs(d, exist_ok=True)
+    cols = {"transcript": np.array(tx_names)}
+    for key, i in (("l_tr", 3), ("l_utr5", 4), ("l_cds", 5), ("l_utr3", 6)):
+        cols[key] = np.array([anno[t][i] for t in tx_names], dtype=np.int64)
+    write_tsv(os.path.join(d, "annotation.tsv.gz"), cols, len(tx_names))  # annotation.dt as the R script plots with
+    with open(os.path.join(d, "settings.tsv"), "w", newline="") as handle:
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
         writer.writerow(("key", "value"))
         writer.writerows(settings.items())
-    with open(os.path.join(directory, "samples.tsv"), "w", newline="") as handle:
+    plot_tx = set(tx_names)
+    lengths, starts, ends = [], [], []
+    for name, s in samples.items():
+        T, S, E = s["T"], s["S"], s["E"]
+        L = E - S + 1
+        top = int(L.max()) + 1 if len(L) else 1
+        n_all = np.bincount(L, minlength=top)                           # reads.ls (before the length filters)
+        f = lenpass.get(name)                                           # filtered.ls (after both length filters)
+        n_f = n_s = np.zeros(top, np.int64)
+        if f is not None:
+            st = (f["S"] <= f["cs"]) & (f["E"] >= f["cs"])              # reads on the start codon
+            n_f, n_s = np.bincount(f["L"], minlength=top), np.bincount(f["L"][st], minlength=top)
+            starts.append((name, {"length": f["L"][st], "end5": f["S"][st], "end3": f["E"][st],
+                                  "cds_start": f["cs"][st], "cds_stop": f["ce"][st]}))
+        ls = np.nonzero(n_all)[0]
+        lengths.append((name, {"length": ls, "all": n_all[ls], "filtered": n_f[ls], "start": n_s[ls]}))
+        # rends_heat(): reads on transcripts with l_utr5 >= 25, l_cds > 82, l_utr3 >= 25 with an end in a window
+        u5, lc, u3 = (x[T] for x in ref_lengths(s["refs"], anno, plot_tx))
+        cs, ce = s["cs_t"][T], s["ce_t"][T]
+        w = lambda x, lo, hi: (x >= lo) & (x <= hi)
+        m = ((u5 >= U5L) & (lc > 2 * (CDSL + 1)) & (u3 >= U3L) &
+             (w(S - cs, -U5L, CDSL) | w(S - ce, -CDSL, U3L) | w(E - cs, -U5L, CDSL) | w(E - ce, -CDSL, U3L)))
+        ends.append((name, {"length": L[m], "end5": S[m], "end3": E[m], "cds_start": cs[m], "cds_stop": ce[m]}))
+    write_parts(os.path.join(d, "lengths.tsv.gz"), lengths, ["length", "all", "filtered", "start"])
+    write_parts(os.path.join(d, "start_codon_reads.tsv.gz"), starts, ["length", "end5", "end3", "cds_start", "cds_stop"])
+    write_parts(os.path.join(d, "read_end_window_reads.tsv.gz"), ends, ["length", "end5", "end3", "cds_start", "cds_stop"])
+    with open(os.path.join(d, "samples.tsv"), "w", newline="") as handle:
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
-        writer.writerow(("sample", "bam", "passed"))
-        writer.writerows((name, sample["bam"], int(name in kept)) for name, sample in samples.items())
+        writer.writerow(("sample", "length_filters", "passed"))
+        writer.writerows((name, int(name in lenpass), int(name in kept)) for name in samples)
+
+
+def qc_psite_parts(s, anno, plot_tx, reg, codon):
+    """Inputs for the P-site plots of one sample: region_psite, frame_psite(_length), metaprofile_psite,
+    codon_usage_psite. Counts where riboWaltz only counts; P-sites near start / stop for the metaprofile."""
+    u5, lc, u3 = (x[s["T"]] for x in ref_lengths(s["refs"], anno, plot_tx))
+    L, pfs, pfst = s["L"], s["pfs"], s["pfst"]
+    out = {}
+    m = (s["cs"] != 0) & (s["ce"] != 0)                                  # frame_psite / frame_psite_length
+    u, n = np.unique(L[m] * 12 + reg[m].astype(np.int64) * 3 + pfs[m] % 3, return_counts=True)
+    out["frames"] = {"length": u // 12, "region": REGIONS[(u % 12) // 3], "frame": u % 3, "n": n}
+    m = (u5 > 0) & (lc > 0) & (lc % 3 == 0) & (u3 > 0)                   # region_psite
+    r = np.bincount(reg[m], minlength=4)
+    out["regions"] = {"region": REGIONS[:3], "n": r[:3]}
+    m = (lc > 0) & (lc % 3 == 0) & (pfs % 3 == 0) & (reg == 1)          # codon_usage_psite (P-site codons in the CDS)
+    u, n = np.unique(codon[m], return_counts=True)
+    out["codons"] = {"codon": u.astype("U"), "n": n}
+    m = ((u5 >= U5L) & (lc >= 2 * (CDSL + 1)) & (lc % 3 == 0) & (u3 >= U3L) &
+         (((pfs >= -U5L) & (pfs <= CDSL)) | ((pfst >= -CDSL) & (pfst <= U3L))))   # metaprofile_psite
+    out["metaprofile"] = {"length": L[m], "psite_from_start": pfs[m], "psite_from_stop": pfst[m]}
+    return out
 
 
 def link_qc_table(directory, filename):
@@ -425,7 +496,7 @@ def main():
         tx_names = [t for t in tx_names if t in observed and anno[t][5] > 0]
 
     # length_filter(periodicity) then length_filter(custom); drop empty samples; drop samples with no start-codon reads
-    kept = {}
+    kept, lenpass = {}, {}
     for name, s in samples.items():
         T, S, E = s["T"], s["S"], s["E"]
         L = E - S + 1; cs, ce = s["cs_t"][T], s["ce_t"][T]
@@ -443,12 +514,14 @@ def main():
         if not m.any(): continue
         m &= (L >= lmin) & (L <= lmax)
         if not m.any(): continue
+        lenpass[name] = dict(S=S[m], E=E[m], L=L[m], cs=cs[m], ce=ce[m])
         if not ((S[m] <= cs[m]) & (E[m] >= cs[m])).any():
             print("No reads overlapping start codon. Removing sample from analysis."); continue
         kept[name] = dict(s, T=T[m], S=S[m], E=E[m], L=L[m], cs=cs[m], ce=ce[m], N=s["N"][m] if s["N"] is not None else None)
-    write_qc_inputs(qc_dir, anno, keep_tx, samples, kept,
-                    {"periodicity": period, "min_length": lmin, "max_length": lmax,
-                     "method": method, "transcript_scope": scope, "per_sample": int(per_sample)})
+    write_qc_reads(qc_dir, anno, tx_names, samples, lenpass, kept,
+                   {"periodicity": period, "min_length": lmin, "max_length": lmax,
+                    "method": method, "transcript_scope": scope, "per_sample": int(per_sample)})
+    log("QC read inputs written" if qc_dir else "no PSITE_QC_DIR: QC plot inputs not written")
     if not kept:
         print("No sample has reads passing filters for P-site identification. Stopping analysis.")
         return
@@ -473,6 +546,7 @@ def main():
     need = sorted({t for s in kept.values() for t in s["refs"][np.unique(s["T"])].tolist()})
     seqs = tx_sequences(fasta, anno, need)
     log(f"{len(seqs)} transcript sequences")
+    qc_parts = {}
     for name, s in kept.items():
         o = np.lexsort((s["E"], s["S"], s["T"]))  # setorder(dt, transcript, end5, end3): stable, transcript in BAM order
         for k in ("T", "S", "E", "L", "cs", "ce", "P"): s[k] = s[k][o]
@@ -499,7 +573,12 @@ def main():
         if s["N"] is not None: cols["read_name"] = s["N"]
         write_tsv(f"{name}.psite.tsv.gz", cols, len(P),
                   dbl=("psite", "cds_start", "cds_stop", "psite_from_start", "psite_from_stop"))
-        link_qc_table(qc_dir, f"{name}.psite.tsv.gz")
+        if qc_dir: qc_parts[name] = qc_psite_parts(s, anno, set(tx_names), reg, codon)
+    if qc_dir:
+        for key, names in (("frames", ["length", "region", "frame", "n"]), ("regions", ["region", "n"]),
+                           ("codons", ["codon", "n"]), ("metaprofile", ["length", "psite_from_start", "psite_from_stop"])):
+            write_parts(os.path.join(qc_dir, f"psite_{key}.tsv.gz"), [(n, p[key]) for n, p in qc_parts.items()], names)
+        log("QC P-site inputs written")
 
     # codon_coverage(psite = FALSE / TRUE)
     A = pd.DataFrame([(t, *anno[t][4:7]) for t in tx_names], columns=["transcript", "l_utr5", "l_cds", "l_utr3"])

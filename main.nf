@@ -383,7 +383,7 @@ workflow RIBOSEQ {
         ch_versions = ch_versions.mix(IDENTIFY_PSITES.out.versions)
 
         if (params.ribowaltz_implementation == 'python') {
-            PLOT_PSITE_QC(ch_psite_bams.join(IDENTIFY_PSITES.out.qc_inputs))
+            PLOT_PSITE_QC(IDENTIFY_PSITES.out.qc_inputs)
             ch_versions = ch_versions.mix(PLOT_PSITE_QC.out.versions)
         }
 

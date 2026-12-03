@@ -83,7 +83,7 @@ process IDENTIFY_PSITES {
 process PLOT_PSITE_QC {
 
     tag "${sample_id}"
-    label 'process_high'
+    label 'process_single'
 
     container "${ workflow.containerEngine == 'singularity' && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/ribowaltz:1.2.0--r42hdfd78af_1' :
@@ -99,7 +99,7 @@ process PLOT_PSITE_QC {
     }, mode: 'copy', overwrite: true
 
     input:
-    tuple val(sample_id), path(bam_list), path(qc_inputs)
+    tuple val(sample_id), path(qc_inputs)
 
     output:
     path("offset_plot/**/*.pdf"), emit: offset_plot, optional: true

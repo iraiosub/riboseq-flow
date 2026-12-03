@@ -13,7 +13,8 @@ containers. Its host Python needs pysam to create the input BAMs. Omit
 or use `--profile singularity`. The R implementation requires riboWaltz 1.2.0.
 `--quick` runs only the per-sample/all-CDS/read-name case.
 
-The synthetic reference includes both genomic strands, an unobserved CDS,
+The synthetic reference includes both genomic strands, a transcript named
+`filler` to catch collisions with QC placeholder rows, an unobserved CDS,
 non-default BAM/sample names and a numeric-looking read name,
 rejected lengths, reverse alignments, indels at the import-filter boundary, and
 a bimodal read length with distinct temporary/corrected offsets. The four cases
@@ -26,6 +27,10 @@ production MultiQC module is run for both implementations; all four P-site QC
 sections, the selected backend and the native software versions table must be
 present. Only the explicit backend description is normalised when comparing
 the scientific MultiQC sections.
+
+Nextflow traces must show one CPU for each Python-backend plotting task. Its work
+directory must contain the compact QC handoff with no staged BAM or full P-site
+table, and the handoff must remain unpublished.
 
 The standalone `psite_test.nf` also runs the production P-site stages on existing
 transcriptome BAMs, without remapping reads. Supply an input CSV with `sample,bam`
