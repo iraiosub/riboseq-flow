@@ -4,23 +4,8 @@
 # Author: Ira Iosub
 # Usage: get_p_sites.R -b $bam_folder -g $gtf -f $fasta -l $length_range
 
-# Apply before loading riboWaltz, including when this script is run directly.
-# The launcher also sets these before R starts (needed for native libraries).
-Sys.setenv(OMP_NUM_THREADS = "1", OMP_THREAD_LIMIT = "1",
-           OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1",
-           R_DATATABLE_NUM_THREADS = "1")
-data.table::setDTthreads(1L)
 message("[P-sites] loading riboWaltz; data.table threads=", data.table::getDTthreads())
 suppressPackageStartupMessages(library(riboWaltz))
-runtime_info <- capture.output({
-  print(sessionInfo())
-  print(Sys.getenv(c("OMP_NUM_THREADS", "OMP_THREAD_LIMIT", "OPENBLAS_NUM_THREADS",
-                     "MKL_NUM_THREADS", "R_DATATABLE_NUM_THREADS")))
-  print(data.table::getDTthreads(verbose = TRUE))
-})
-writeLines(runtime_info, "psite_runtime.txt")
-# stderr remains available in Flow even when a failed task publishes no files.
-message(paste(runtime_info, collapse = "\n"))
 # suppressPackageStartupMessages(library(optparse))
 
 # =========
