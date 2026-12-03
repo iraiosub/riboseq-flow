@@ -9,13 +9,18 @@ suppressPackageStartupMessages(library(riboWaltz))
 script_path <- sub("^--file=", "", commandArgs()[grepl("^--file=", commandArgs())][1])
 source(file.path(dirname(normalizePath(script_path)), "ribowaltz_qc.R"))
 
+read_qc_table <- function(path, ...) {
+  # The pinned riboWaltz image has gzip but does not include R.utils.
+  data.table::fread(cmd = paste("gzip -dc --", shQuote(path)), ...)
+}
+
 qc_dir <- commandArgs(trailingOnly = TRUE)[1]
 settings <- data.table::fread(file.path(qc_dir, "settings.tsv"), colClasses = "character")
 settings <- setNames(settings$value, settings$key)
 samples <- data.table::fread(file.path(qc_dir, "samples.tsv"),
                             colClasses = c(sample = "character", bam = "character"))
-annotation.dt <- data.table::fread(file.path(qc_dir, "annotation.tsv.gz"),
-                                  colClasses = c(transcript = "character"))
+annotation.dt <- read_qc_table(file.path(qc_dir, "annotation.tsv.gz"),
+                              colClasses = c(transcript = "character"))
 selected_tx <- annotation.dt[selected == 1L, transcript]
 annotation.dt[, selected := NULL]
 min_length <- as.integer(settings[["min_length"]])
@@ -58,9 +63,11 @@ if (!length(filtered.ls)) {
 
 filtered_psite.ls <- setNames(lapply(names(filtered.ls), function(sample) {
   path <- file.path(qc_dir, paste0(sample, ".psite.tsv.gz"))
-  header <- names(data.table::fread(path, nrows = 0L))
+  connection <- gzfile(path, "rt")
+  header <- strsplit(readLines(connection, n = 1L), "\t", fixed = TRUE)[[1]]
+  close(connection)
   character_cols <- intersect(c("transcript", "sample", "read_name"), header)
-  df <- data.table::fread(path, colClasses = list(character = character_cols))
+  df <- read_qc_table(path, colClasses = list(character = character_cols))
   if (nrow(df) != nrow(filtered.ls[[sample]]) || anyNA(df$sample) || any(df$sample != sample)) {
     stop("Python P-site table does not match the riboWaltz QC read population for ", sample)
   }
@@ -76,8 +83,8 @@ if (method == "global_max_5end") {
   offsets$corrected_offset_from_5 <- offsets$offset_from_5
   offsets$corrected_offset_from_3 <- offsets$offset_from_3
 }
-python_offsets <- data.table::fread(file.path(qc_dir, "psite_offset.tsv.gz"),
-                                   colClasses = c(sample = "character"))
+python_offsets <- read_qc_table(file.path(qc_dir, "psite_offset.tsv.gz"),
+                               colClasses = c(sample = "character"))
 columns <- c("sample", "length", "offset_from_5", "offset_from_3",
              "corrected_offset_from_5", "corrected_offset_from_3")
 expected_offsets <- python_offsets[order(sample, length), ..columns]

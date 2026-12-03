@@ -28,10 +28,11 @@ if [[ -n ${PSITE_STAR_INDEX:-} ]]; then
     reference_args+=(--star_index "$PSITE_STAR_INDEX")
 fi
 
-# Fail the validation run if any stage fails. Optional existing references avoid
+# Report a failed run if any stage fails, allowing other active tasks to finish.
+# Optional existing references avoid
 # rebuilding the same genome index; all read-processing stages still execute.
 cat > e2e.config <<'CONFIG'
-process.errorStrategy = 'terminate'
+process.errorStrategy = 'finish'
 if (System.getenv('PSITE_FASTA')) {
     params.genomes.GRCh38.fasta = System.getenv('PSITE_FASTA')
 }

@@ -52,4 +52,4 @@ sbatch tests/psite_backend/run_rollins.sh
 The default uses all 14 samples from the original samplesheet and writes to a
 separate run directory. `PSITE_RUN_DIR` and `PSITE_INPUT` can override those paths;
 `PSITE_STAR_INDEX`, `PSITE_FASTA` and `PSITE_GTF` can supply the matching existing
-GRCh38 references. The script records the tested commit and stops on task errors.
+GRCh38 references. The script records the tested commit and reports task errors.
