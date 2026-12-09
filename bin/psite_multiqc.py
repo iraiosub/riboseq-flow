@@ -43,7 +43,7 @@ def summarise(paths):
                 if region not in REGIONS:
                     continue
                 start = int(row["psite_from_start"])
-                stop = int(row["psite_from_stop"])
+                stop = int(float(row["psite_from_stop"]))
                 counts["regions"][region] += 1
                 counts["frames"][region][start % 3] += 1
                 for end, position in (("start", start), ("stop", stop)):

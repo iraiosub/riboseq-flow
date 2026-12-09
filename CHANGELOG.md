@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ---
+## [v1.5.1] - 2026-12-09
+
+### Fixed
+
+- Fixed parsing of P-site stop-codon distances written in scientific notation, preventing a crash during MultiQC P-site QC summarisation.
+
+---
 ## [v1.5.0] - 2026-12-03
 
 ### Added
@@ -171,7 +178,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - The first main release of **riboseq-flow**.
 
-[Unreleased]: https://github.com/iraiosub/riboseq-flow/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/iraiosub/riboseq-flow/compare/v1.5.1...HEAD
+[v1.5.1]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.5.1
 [v1.5.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.5.0
 [v1.4.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.4.0
 [v1.3.0]: https://github.com/iraiosub/riboseq-flow/releases/tag/v1.3.0
