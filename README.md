@@ -68,7 +68,7 @@ We recommend using Nextflow with `Java 17.0.9` or later.
 2. Pull the desired version of the pipeline from the GitHub repository:
 
 ```
-nextflow pull iraiosub/riboseq-flow -r v1.5.0
+nextflow pull iraiosub/riboseq-flow -r v1.5.1
 ```
 
 3. Run the pipeline on the provided test dataset:
@@ -76,13 +76,13 @@ nextflow pull iraiosub/riboseq-flow -r v1.5.0
 Using Singularity:
 
 ```
-nextflow run iraiosub/riboseq-flow -r v1.5.0 -profile test,singularity
+nextflow run iraiosub/riboseq-flow -r v1.5.1 -profile test,singularity
 ```
 
 or using Docker:
 
 ```
-nextflow run iraiosub/riboseq-flow -r v1.5.0 -profile test,docker
+nextflow run iraiosub/riboseq-flow -r v1.5.1 -profile test,docker
 ```
 
 4. Check succesful execution.
@@ -94,7 +94,7 @@ nextflow run iraiosub/riboseq-flow -r v1.5.0 -profile test,docker
 2. Pull the desired version of the pipeline from the GitHub repository:
 
 ```
-nextflow pull iraiosub/riboseq-flow -r v1.5.0
+nextflow pull iraiosub/riboseq-flow -r v1.5.1
 ```
 
 3. Create a samplesheet `samplesheet.csv` with information about the samples you would like to analyse before running the pipeline. It has to be a comma-separated file with 2 columns, and a header row as shown in the example below.
@@ -120,7 +120,7 @@ sample2,/path/to/file2.fastq.gz
 4. Run the pipeline. The typical command for running the pipeline is as follows (the minimum parameters have been specified):
 
 ```
-nextflow run iraiosub/riboseq-flow -r v1.5.0 \
+nextflow run iraiosub/riboseq-flow -r v1.5.1 \
 -profile singularity,crick \
 -resume \
 --input samplesheet.csv \
